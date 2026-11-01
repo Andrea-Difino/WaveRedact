@@ -1,12 +1,13 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 
 class ComplianceManager:
     """
     Service responsible for generating compliance reports for the privacy pipeline.
     """
     def __init__(self):
-        self.software_version = "2.0.0"
+        self.software_version: str = "2.2.1"
 
     def generate_report(self, results: list, output_path: str):
         """
@@ -22,7 +23,7 @@ class ComplianceManager:
         if len(results) == 1:
             res = results[0]
             audit_info = {
-                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "software_version": self.software_version,
                 "original_file": res.filename,
                 "censored_file": res.censored_path
@@ -30,7 +31,7 @@ class ComplianceManager:
             redactions = res.redactions
         else:
             audit_info = {
-                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "software_version": self.software_version,
                 "original_file": [res.filename for res in results],
                 "censored_file": [res.censored_path for res in results]
