@@ -1,8 +1,9 @@
 import json
-import os
 from unittest.mock import MagicMock
-from waveredact.services.compliance import ComplianceManager
+
 from waveredact.app import RedactResult
+from waveredact.services.compliance import ComplianceManager
+
 
 class TestComplianceManager:
     def test_generate_report_single_file(self, tmp_path):
@@ -25,7 +26,7 @@ class TestComplianceManager:
         with open(output_file, "r") as f:
             data = json.load(f)
             
-        assert data["audit_info"]["software_version"] == "2.0.0"
+        assert data["audit_info"]["software_version"] == "2.2.1"
         assert data["audit_info"]["original_file"] == "audio1.wav"
         assert data["audit_info"]["censored_file"] == "/path/to/censored/audio1_censored.wav"
         assert "timestamp" in data["audit_info"]
