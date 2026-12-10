@@ -21,7 +21,6 @@ class Orchestrator:
         data_pipeline       - Use the extractors to extract the sensitive ids from the sentences
         use_llm             - Parameter passed by command line used to activate or not the LLM step
         interactive_mode    - Parameter passed by command line used to activate or not the human interaction
-        progress_callback   - Callback used to stream the process to the web application
     """
 
     def __init__(
@@ -32,7 +31,6 @@ class Orchestrator:
         data_pipeline: DataPrivacyPipeline,
         use_llm: bool = False,
         interactive_mode: bool = True,
-        progress_callback: Callable[[str, int], None] | None = None,
         approval_callback: Callable[[list[str]], bool] | None = None,
     ):
         self.iw_pair = index_word_pair
@@ -40,7 +38,6 @@ class Orchestrator:
         self.data_pipeline = data_pipeline
         self.use_llm = use_llm
         self.interactive_mode = interactive_mode
-        self.progress_callback = progress_callback
         self.approval_callback = approval_callback
 
     def run_audio_chunks(self) -> dict[int, str]:
@@ -59,12 +56,6 @@ class Orchestrator:
         words_found: list[str] = []
 
         for i in rich.progress.track(range(n_chunks), description="Extracting sensitive data...", console=console):
-            if self.progress_callback:
-                percent = 40 + int((i / n_chunks) * 40)
-                self.progress_callback(
-                    f"Extracting sensitive data from chunk {i + 1}/{n_chunks}...",
-                    percent,
-                )
 
             res_labels, locked_res = self.data_pipeline.extract_sensitive_data(self.mappers[i])
 
@@ -123,11 +114,6 @@ class Orchestrator:
         for i in rich.progress.track(range(n_chunks), description="Running LLM analysis...", console=console):
             chunk_ambiguous = chunk_ambiguous_list[i]
 
-            if self.progress_callback:
-                percent = 80 + int((i / n_chunks) * 10)
-                self.progress_callback(
-                    f"Running LLM analysis on chunk {i + 1}/{n_chunks}...", percent
-                )
             res_labels = self.data_pipeline.extract_sensitive_with_llm(
                 self.mappers[i], chunk_ambiguous
             )
