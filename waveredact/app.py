@@ -9,8 +9,7 @@ if TYPE_CHECKING:
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import UTC, datetime
 
 from waveredact.audio.audio_censor import AudioCensor, AudioMaskTypes
 from waveredact.audio.audio_manager import IOAudioManager
@@ -26,12 +25,12 @@ from waveredact.pipeline.mapper import ChunkMapper
 from waveredact.pipeline.orchestrator import Orchestrator
 from waveredact.pipeline.privacy_pipeline import DataPrivacyPipeline
 from waveredact.services.compliance import ComplianceManager
-from waveredact.services.transcribe import TranscribeService
+from waveredact.services.transcribe import FileData, TranscribeService
 from waveredact.utils.console import console
 
 logger = logging.getLogger(__name__)
 
-@dataclass
+@dataclass(slots=True)
 class AppConfig:
     level: str
     auto: bool
@@ -41,7 +40,7 @@ class AppConfig:
     folder: str | None
     custom_labels: str | None
 
-@dataclass
+@dataclass(slots=True)
 class RedactResult:
     filename: str
     censored_path: str
@@ -53,14 +52,12 @@ class WaveRedactApplication:
         self, 
         config: AppConfig, 
         approval_callback: Callable[[list[str]], bool] | None = None,
-        progress_callback: Callable[[str, int], None] | None = None,
         whisper_model: WhisperModel | None = None,
         gliner_model: GLiNER2 | None = None,
         gpu_setup = None
     ):
         self.config = config
         self.approval_callback = approval_callback
-        self.progress_callback = progress_callback
         
         self.whisper_model = whisper_model
         self.gliner_model = gliner_model
@@ -97,18 +94,13 @@ class WaveRedactApplication:
         server = None
 
         try:
-            index_intervals: list[tuple[Path, dict[int, str], dict[int, str]]] = []
+            index_intervals: list[FileData] = []
             memory_manager = MemoryManager()
 
-            for audio_path in audios:
-                if self.progress_callback:
-                    self.progress_callback(f"Processing audio {audio_path.name}", 10)
-                else:
-                    console.print(f"[success]✅ Processing audio {audio_path}[/success]")
-                    
-                iw_pair, ival_pair = transcribe_serv.transcribe_audio(str(audio_path))
-                console.print(f"Complete sentence: [info]{transcribe_serv.full_text.strip()}[/info]\n")
-                index_intervals.append((audio_path, iw_pair, ival_pair))
+            for filedata in transcribe_serv.transcribe_batch(audios):
+                console.print(f"[success]Processed audio {filedata.file_path}[/success]")
+                console.print(f"Complete sentence: [info]{filedata.full_text}[/info]\n")
+                index_intervals.append(filedata)
 
             del whisper_model
             del transcribe_serv
@@ -169,7 +161,9 @@ class WaveRedactApplication:
             
             results = []
 
-            for audio_path, index_word, index_interval in index_intervals:
+            for filedata in index_intervals:
+                index_word, index_interval = filedata.to_word_and_interval_maps()
+
                 chunk_man = Chunker()
                 chunks = chunk_man.chunk_text(index_word)
 
@@ -181,7 +175,6 @@ class WaveRedactApplication:
                     data_pipeline=privacy_pipeline,
                     use_llm=self.config.use_llm and model is not None,
                     interactive_mode=not self.config.auto,
-                    progress_callback=self.progress_callback,
                     approval_callback=self.approval_callback
                 )
 
@@ -194,19 +187,14 @@ class WaveRedactApplication:
                     censor_mode = AudioMaskTypes.BEEP
                 else:
                     censor_mode = AudioMaskTypes.SILENCE
-                    
-                if self.progress_callback:
-                    self.progress_callback(f"Identified {len(sensitive_words)} sensitive words. Censoring audio...", 90)
 
-                censored_file = censor_manager.censor_file(str(audio_path), mode=censor_mode)
+                censored_file = censor_manager.censor_file(str(filedata.file_path), mode=censor_mode)
                 
                 merged_redactions = []
                 current_redaction = None
 
                 for idx in full_idx:
-                    start_str, end_str = index_interval[idx].split("-")
-                    start_sec = float(start_str)
-                    end_sec = float(end_str)
+                    start_sec, end_sec = index_interval[idx]
                     entity_type = full_idx_labels.get(idx, "UNKNOWN")
 
                     if current_redaction is None:
@@ -229,7 +217,7 @@ class WaveRedactApplication:
                     merged_redactions.append(current_redaction)
 
                 results.append(RedactResult(
-                    filename=audio_path.name,
+                    filename=filedata.file_path.name,
                     censored_path=censored_file,
                     sensitive_words=sensitive_words,
                     redactions=merged_redactions
@@ -239,7 +227,7 @@ class WaveRedactApplication:
                 import os
                 first_censored_dir = os.path.dirname(results[0].censored_path)
                 compliance_manager = ComplianceManager()
-                compliance_path = os.path.join(first_censored_dir, f"compliance_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}.json")
+                compliance_path = os.path.join(first_censored_dir, f"compliance_{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}.json")
                 compliance_manager.generate_report(results, compliance_path)
                 console.print(f"📄 [success]Compliance report saved at {compliance_path}[/success]")
 

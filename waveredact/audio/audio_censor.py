@@ -28,7 +28,7 @@ class AudioCensor:
     def __init__(
         self, 
         audio_manager: IOAudioManager,
-        all_intervals: dict[int, str], 
+        all_intervals: dict[int, tuple[float, float]], 
         idx_for_censor: list[int], 
         rel_output_dir: str | None = None
     ):
@@ -53,8 +53,8 @@ class AudioCensor:
         """
         intervals_to_censor = []
         for idx in self.idx_for_censor:
-            start_str, end_str = self.all_intervals[idx].split("-")
-            intervals_to_censor.append((float(start_str), float(end_str)))
+            start_str, end_str = self.all_intervals[idx]
+            intervals_to_censor.append((start_str, end_str))
 
         return intervals_to_censor
 
