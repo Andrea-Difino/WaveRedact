@@ -158,7 +158,7 @@ class WaveRedactApplication:
                 llm_extractor=model,
             )
             
-            results = []
+            results: list[RedactResult] = []
 
             for filedata in index_intervals:
                 index_word, index_interval = filedata.to_word_and_interval_maps()

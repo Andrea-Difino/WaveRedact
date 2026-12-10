@@ -38,15 +38,21 @@ class IOAudioManager:
         Return:
             List of Path objects for the found audio files
         """
-        audio_files = []
         path_obj = Path(self.path)
+        files_to_check = []
         
         if self.is_file:
             files_to_check = [path_obj] if path_obj.exists() else []
         else:
             files_to_check = path_obj.glob("*") if path_obj.exists() else []
-            
-        for file_path in files_to_check:
+            files_to_check = [file for file in files_to_check]
+
+        return self._file_extension_check(files_to_check)
+
+    def _file_extension_check(self, files_paths: list[Path]) -> list[Path]:
+        checked_paths: list[Path] = []
+
+        for file_path in files_paths:
 
             if not file_path.is_file():
                 continue
@@ -57,9 +63,9 @@ class IOAudioManager:
                 console.print(f"[warning]⚠️ File ignored (Format not supported): {file_path.name}[/warning]")
                 continue
             
-            audio_files.append(file_path)
+            checked_paths.append(file_path)
 
-        return audio_files
+        return checked_paths
 
     def save_censored(self, audio, input_path: str, output_dir: str) -> str:
         """
