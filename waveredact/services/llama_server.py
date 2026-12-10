@@ -112,7 +112,7 @@ class LlamaServerService:
         
         if self.exe_path:
             self._make_executable(self.exe_path)
-            return None
+            return
             
         console.print("[info]Downloading AI engine...[/info]")
         os.makedirs(self.destination_folder, exist_ok=True)

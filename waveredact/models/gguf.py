@@ -1,4 +1,3 @@
-from faster_whisper import feature_extractor
 import json
 import logging
 import os
@@ -34,14 +33,14 @@ class GGUFModel(Model):
         user_prompt     - User prompt template for the LLM
         client          - OpenAI API client instance connected to the local server
     """
-    def __init__(self, gguf_file_name: str, repo_id: str, server_port: int = 8080):
+    def __init__(self, gguf_file_name: str, repo_id: str, labels: list[str], server_port: int = 8080):
         project_root = get_project_root()
         self.model_dir = str(get_app_data_dir() / "files" / "gguf_models")
         
         self.file_gguf = gguf_file_name
         self.path = f"{self.model_dir}/{self.file_gguf}"
         self.repo_id = repo_id
-        self.target_labels: list[str] | None = None
+        self.target_labels = labels
 
         prompts_path = project_root / "prompts.yaml"
         with open(prompts_path, "r") as f:
@@ -59,10 +58,6 @@ class GGUFModel(Model):
     @property
     def labels(self) -> list[str]:
         return self.target_labels if self.target_labels else []
-
-    @labels.setter
-    def labels(self, labels: list[str]):
-        self.target_labels = labels
 
     def _check_existance(self) -> None:
         if not os.path.exists(self.path):

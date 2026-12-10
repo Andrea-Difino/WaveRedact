@@ -105,6 +105,8 @@ class WaveRedactApplication:
             del whisper_model
             del transcribe_serv
             memory_manager.clean_memory()
+
+            levels_setter = LevelSetter(not self.config.auto, level_name=self.config.level, custom_label_file=self.config.custom_labels)
             
             if self.config.use_llm:
                 from waveredact.models.gguf import GGUFModel
@@ -123,18 +125,18 @@ class WaveRedactApplication:
                     MODEL_NAME = "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
                     REPO_ID = "bartowski/Qwen2.5-7B-Instruct-GGUF"
 
-                model = GGUFModel(MODEL_NAME, REPO_ID, server_port=self.SERVER_PORT)        
+                model = GGUFModel(MODEL_NAME, REPO_ID, server_port=self.SERVER_PORT, labels=levels_setter.target_labels)        
 
                 try:
                     server = LlamaServerService(MODEL_NAME, server_port=self.SERVER_PORT, device=gpu_setup.device)    
                     server.start_server()
                 except Exception as exc:
                     logger.warning("LLM server unavailable, continuing without LLM: %s", exc)
+                    del model
+                    del server
                     model = None
                     server = None
 
-            levels_setter = LevelSetter(not self.config.auto, level_name=self.config.level, custom_label_file=self.config.custom_labels)
-                        
             if self.gliner_model is None:
                 gliner_factory = GlinerFactory(target_labels=levels_setter.target_labels)
                 gliner_model = gliner_factory.build()
@@ -142,9 +144,6 @@ class WaveRedactApplication:
             else:
                 gliner_model = self.gliner_model
                 gliner_threshold = 0.50
-
-            if model:
-                model.labels = levels_setter.target_labels
 
             gliner_extractor = GlinerExtractor(
                 gliner_model,
