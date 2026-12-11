@@ -15,7 +15,7 @@ class TestAudioCensor:
     def audio_censor(self, tmp_path):
         """tmp_path for the censored test audio"""
         test_dir = str(tmp_path / "censored_test_output")
-        timestamps = {0:"1.0-2.0"}
+        timestamps = {0:(1.0,2.0)}
         audio_manager = IOAudioManager()
         return AudioCensor(audio_manager, timestamps, [0], rel_output_dir=test_dir)
 

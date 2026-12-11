@@ -8,7 +8,6 @@ from unittest.mock import MagicMock, mock_open
 
 import pytest
 
-
 PROMPTS = {
     "maker": {
         "default": {
@@ -59,7 +58,7 @@ class TestGGUFModel:
         monkeypatch.setattr(module.os.path, "exists", lambda _path: True)
         monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps(PROMPTS)))
 
-        model = module.GGUFModel("model.gguf", "repo/name", server_port=9090)
+        model = module.GGUFModel("model.gguf", "repo/name", [""], server_port=9090)
 
         assert model.path == f"{tmp_path / 'files' / 'gguf_models'}/model.gguf"
         assert model.sys_prompt == "system prompt"
@@ -79,7 +78,7 @@ class TestGGUFModel:
         monkeypatch.setenv("HF_TOKEN", "secret-token")
         monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps(PROMPTS)))
 
-        module.GGUFModel("model.gguf", "repo/name")
+        module.GGUFModel("model.gguf", "repo/name", [""])
 
         download_mock.assert_called_once_with(
             repo_id="repo/name",
@@ -99,7 +98,7 @@ class TestGGUFModel:
         monkeypatch.delenv("HF_TOKEN", raising=False)
         monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps(PROMPTS)))
 
-        module.GGUFModel("model.gguf", "repo/name")
+        module.GGUFModel("model.gguf", "repo/name", [""])
 
         download_mock.assert_called_once_with(
             repo_id="repo/name",
@@ -117,11 +116,8 @@ class TestGGUFModel:
         monkeypatch.setattr(module.os.path, "exists", lambda _path: True)
         monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps(PROMPTS)))
 
-        model = module.GGUFModel("model.gguf", "repo/name")
-        assert model.labels == []
-
-        model.labels = ["email", "phone_number"]
-        assert model.labels == ["email", "phone_number"]
+        model = module.GGUFModel("model.gguf", "repo/name", [""])
+        assert model.labels == [""]
 
     def test_run_model_returns_sensitive_indices(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         module = _import_gguf_model(monkeypatch)
@@ -161,8 +157,8 @@ class TestGGUFModel:
 
         monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps(PROMPTS)))
 
-        model = module.GGUFModel("model.gguf", "repo/name")
-        model.labels = ["email"]
+        model = module.GGUFModel("model.gguf", "repo/name", ["email"])
+        
 
         result = model.run_model({0: "hello", 1: "world"}, [0])
 
@@ -183,6 +179,6 @@ class TestGGUFModel:
         monkeypatch.setattr(module.os.path, "exists", lambda _path: True)
         monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps(PROMPTS)))
 
-        model = module.GGUFModel("model.gguf", "repo/name")
+        model = module.GGUFModel("model.gguf", "repo/name", [""])
 
         assert model.run_model({0: "hello"}, None) == {}
