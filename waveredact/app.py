@@ -43,27 +43,21 @@ class WaveRedactApplication:
     def __init__(
         self, 
         config: AppConfig, 
-        approval_callback: Callable[[list[str]], bool] | None = None,
-        gpu_setup = None
+        approval_callback: Callable[[list[str]], bool] | None = None
     ):
         self.config = config
         self.approval_callback = approval_callback
 
         self.chunker = Chunker()
-
-        self.gpu_setup = gpu_setup
+        self.gpu_setup = GPUEnvironmentManager()
 
         self.SERVER_PORT = 8080
 
     def run(self) -> list[RedactResult]:
-        if self.gpu_setup is None:
-            gpu_setup = GPUEnvironmentManager()
-        else:
-            gpu_setup = self.gpu_setup
 
-        gpu_setup.ensure_gpu_ready()
+        self.gpu_setup.ensure_gpu_ready()
         
-        whisper_factory = WhisperFactory(gpu_setup)
+        whisper_factory = WhisperFactory(self.gpu_setup)
         whisper_model = whisper_factory.build()
 
         transcribe_serv = TranscribeService(whisper_model)
@@ -116,7 +110,7 @@ class WaveRedactApplication:
                 model = GGUFModel(MODEL_NAME, REPO_ID, server_port=self.SERVER_PORT, labels=levels_setter.target_labels)        
 
                 try:
-                    server = LlamaServerService(MODEL_NAME, server_port=self.SERVER_PORT, device=gpu_setup.device)    
+                    server = LlamaServerService(MODEL_NAME, server_port=self.SERVER_PORT, device=self.gpu_setup.device)    
                     server.start_server()
                 except Exception as exc:
                     logger.warning("LLM server unavailable, continuing without LLM: %s", exc)
