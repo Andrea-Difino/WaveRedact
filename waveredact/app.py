@@ -1,11 +1,3 @@
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from faster_whisper import WhisperModel
-    from gliner2 import GLiNER2
-
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -52,15 +44,13 @@ class WaveRedactApplication:
         self, 
         config: AppConfig, 
         approval_callback: Callable[[list[str]], bool] | None = None,
-        whisper_model: WhisperModel | None = None,
-        gliner_model: GLiNER2 | None = None,
         gpu_setup = None
     ):
         self.config = config
         self.approval_callback = approval_callback
-        
-        self.whisper_model = whisper_model
-        self.gliner_model = gliner_model
+
+        self.chunker = Chunker()
+
         self.gpu_setup = gpu_setup
 
         self.SERVER_PORT = 8080
@@ -72,11 +62,9 @@ class WaveRedactApplication:
             gpu_setup = self.gpu_setup
 
         gpu_setup.ensure_gpu_ready()
-        if self.whisper_model is None:
-            whisper_factory = WhisperFactory(gpu_setup)
-            whisper_model = whisper_factory.build()
-        else:
-            whisper_model = self.whisper_model
+        
+        whisper_factory = WhisperFactory(gpu_setup)
+        whisper_model = whisper_factory.build()
 
         transcribe_serv = TranscribeService(whisper_model)
 
@@ -132,18 +120,12 @@ class WaveRedactApplication:
                     server.start_server()
                 except Exception as exc:
                     logger.warning("LLM server unavailable, continuing without LLM: %s", exc)
-                    del model
-                    del server
                     model = None
                     server = None
 
-            if self.gliner_model is None:
-                gliner_factory = GlinerFactory(target_labels=levels_setter.target_labels)
-                gliner_model = gliner_factory.build()
-                gliner_threshold = gliner_factory.threshold
-            else:
-                gliner_model = self.gliner_model
-                gliner_threshold = 0.50
+            gliner_factory = GlinerFactory(target_labels=levels_setter.target_labels)
+            gliner_model = gliner_factory.build()
+            gliner_threshold = gliner_factory.threshold
 
             gliner_extractor = GlinerExtractor(
                 gliner_model,
@@ -163,8 +145,7 @@ class WaveRedactApplication:
             for filedata in index_intervals:
                 index_word, index_interval = filedata.to_word_and_interval_maps()
 
-                chunk_man = Chunker()
-                chunks = chunk_man.chunk_text(index_word)
+                chunks = self.chunker.chunk_text(index_word)
 
                 mappers = [ChunkMapper(chunk) for chunk in chunks]
                 
