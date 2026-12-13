@@ -2,6 +2,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
 from waveredact.audio.audio_censor import AudioCensor, AudioMaskTypes
 from waveredact.audio.audio_manager import IOAudioManager
@@ -51,6 +52,7 @@ class WaveRedactApplication:
         self.approval_callback = approval_callback
 
         self.chunker = Chunker()
+        self.memory_manager = MemoryManager()
         self.gpu_setup = GPUEnvironmentManager()
 
         self.SERVER_PORT = config.server_port
@@ -59,11 +61,6 @@ class WaveRedactApplication:
 
         self.gpu_setup.ensure_gpu_ready()
         
-        whisper_factory = WhisperFactory(self.gpu_setup)
-        whisper_model = whisper_factory.build()
-
-        transcribe_serv = TranscribeService(whisper_model)
-
         if self.config.file:
             audio_manager = IOAudioManager(input_path=self.config.file, is_file=True)
         else:
@@ -73,29 +70,19 @@ class WaveRedactApplication:
         if not audios:
             console.print("[warning]⚠️ There's no audio to process. Terminating process...[/warning]")
             return []
+
+        transcriptions = self._run_transcription_phase(audios)
         
         model = None
         server = None
 
         try:
-            index_intervals: list[FileData] = []
-            memory_manager = MemoryManager()
-
-            for filedata in transcribe_serv.transcribe_batch(audios):
-                console.print(f"[success]Processed audio {filedata.file_path}[/success]")
-                console.print(f"Complete sentence: [info]{filedata.full_text}[/info]\n")
-                index_intervals.append(filedata)
-
-            del whisper_model
-            del transcribe_serv
-            memory_manager.clean_memory()
-
             levels_setter = LevelSetter(not self.config.auto, level_name=self.config.level, custom_label_file=self.config.custom_labels)
             
             if self.config.use_llm:
                 from waveredact.services.llama_server import LlamaServerService
                 
-                llm_factory = LLMFactory(memory_manager, levels_setter)
+                llm_factory = LLMFactory(self.memory_manager, levels_setter)
                 model = llm_factory.build()
                    
                 try:
@@ -120,8 +107,8 @@ class WaveRedactApplication:
             
             results: list[RedactResult] = []
 
-            for filedata in index_intervals:
-                index_word, index_interval = filedata.to_word_and_interval_maps()
+            for file_data in transcriptions:
+                index_word, index_interval = file_data.to_word_and_interval_maps()
 
                 chunks = self.chunker.chunk_text(index_word)
 
@@ -146,7 +133,7 @@ class WaveRedactApplication:
                 else:
                     censor_mode = AudioMaskTypes.SILENCE
 
-                audio, input_path, output_path = censor_manager.censor_file(str(filedata.file_path), mode=censor_mode)
+                audio, input_path, output_path = censor_manager.censor_file(str(file_data.file_path), mode=censor_mode)
                 path = audio_manager.save_censored(audio, input_path, output_path)
                 
                 merged_redactions = []
@@ -176,7 +163,7 @@ class WaveRedactApplication:
                     merged_redactions.append(current_redaction)
 
                 results.append(RedactResult(
-                    filename=filedata.file_path.name,
+                    filename=file_data.file_path.name,
                     censored_path=path,
                     sensitive_words=sensitive_words,
                     redactions=merged_redactions
@@ -200,3 +187,22 @@ class WaveRedactApplication:
         finally:
             if server:
                 server.stop_server()
+
+    def _run_transcription_phase(self, audios_paths: list[Path]) -> list[FileData]:
+        whisper_factory = WhisperFactory(self.gpu_setup)
+        whisper_model = whisper_factory.build()
+        
+        transcribe_serv = TranscribeService(whisper_model)
+
+        file_data: list[FileData] = []
+        
+        for filedata in transcribe_serv.transcribe_batch(audios_paths):
+            console.print(f"[success]Processed audio {filedata.file_path}[/success]")
+            console.print(f"Complete sentence: [info]{filedata.full_text}[/info]\n")
+            file_data.append(filedata)
+
+        del whisper_model
+        del transcribe_serv
+        self.memory_manager.clean_memory()
+
+        return file_data
