@@ -3,11 +3,11 @@ import os
 import sys
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 from pydub import AudioSegment
 
 import waveredact_core
-from waveredact.audio.audio_manager import IOAudioManager
 from waveredact.utils.console import console
 
 logger = logging.getLogger(__name__)
@@ -16,19 +16,23 @@ class AudioMaskTypes(Enum):
     BEEP = "beep"
     SILENCE = "silence"
 
+Interval = tuple[float, float]
+
 class AudioCensor:
     """
     Apply censoring effects (beep or silence) to specific intervals in audio files.
 
     Attributes:
-        output_dir      - Path to the directory where censored audio will be saved
-        all_intervals   - Dictionary mapping indices to their time intervals
-        idx_for_censor  - List of indices that need to be censored
+        output_dir (str) : 
+            Path to the directory where censored audio will be saved
+        all_intervals (dict[int, Interval]) : 
+            Dictionary mapping indices to their time intervals
+        idx_for_censor (list[int]) :
+            List of indices that need to be censored
     """
     def __init__(
-        self, 
-        audio_manager: IOAudioManager,
-        all_intervals: dict[int, tuple[float, float]], 
+        self,
+        all_intervals: dict[int, Interval], 
         idx_for_censor: list[int], 
         rel_output_dir: str | None = None
     ):
@@ -39,17 +43,15 @@ class AudioCensor:
         else:
             self.output_dir = None
 
-        self.audio_manager = audio_manager
-
         self.all_intervals = all_intervals
         self.idx_for_censor = idx_for_censor
 
-    def _get_interval_to_censor(self) -> list[tuple[float, float]]:
+    def _get_interval_to_censor(self) -> list[Interval]:
         """
         Retrieve the time intervals for the indices marked for censorship.
 
-        Return:
-            List of tuples containing start and end seconds
+        Returns:
+            list[Interval] : List of tuples containing start and end seconds
         """
         intervals_to_censor = []
         for idx in self.idx_for_censor:
@@ -58,16 +60,16 @@ class AudioCensor:
 
         return intervals_to_censor
 
-    def censor_file(self, input_path: str, mode: AudioMaskTypes = AudioMaskTypes.SILENCE) -> str:
+    def censor_file(self, input_path: str, mode: AudioMaskTypes = AudioMaskTypes.SILENCE) -> tuple[Any, str, str]:
         """
         Apply censor to audio by silencing or beeping the sensitive intervals.
 
         Params:
-            input_path  - Path to the input audio file
-            mode        - Audio mask type to use (beep or silence)
+            input_path (str): Path to the input audio file
+            mode (AudioMaskTypes): Audio mask type to use (beep or silence)
 
-        Return:
-            Path to the saved censored audio file
+        Returns:
+            str: Path to the saved censored audio file
         """
 
         console.print(f"🎵 [info]Loading audio for censor: {input_path}[/info]")
@@ -116,4 +118,4 @@ class AudioCensor:
             final_output_dir = os.path.join(os.path.dirname(input_path), "censored")
             os.makedirs(final_output_dir, exist_ok=True)
 
-        return self.audio_manager.save_censored(audio, input_path, final_output_dir)
+        return audio, input_path, final_output_dir
