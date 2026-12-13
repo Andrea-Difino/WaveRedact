@@ -22,23 +22,26 @@ class GlinerFactory(Factory):
 
     Attributes:
         model_id        - HuggingFace model ID for GLiNER
-        threshold       - Confidence threshold for entity extraction
-        cache_dir       - Directory path where the model is downloaded and cached
         target_labels   - List of default entity labels to extract
     """
     def __init__(
         self,
         target_labels: list[str],
         model_id: str = "fastino/gliner2-privacy-filter-PII-multi",
-        threshold: float = 0.50,
     ):
         self.model_id = model_id
-        self.threshold = threshold
 
         safe_cache_dir = get_app_data_dir() / "files" / "gliner_models" / "gliner2"
-        self.cache_dir = str(safe_cache_dir)
+        self._cache_dir = str(safe_cache_dir)
 
         self.target_labels = target_labels
+
+    @property
+    def cache_dir(self) -> str:
+        """
+            Cached dir read-only
+        """
+        return self._cache_dir
 
     def build(self) -> GLiNER2:
         """
