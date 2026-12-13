@@ -1,6 +1,20 @@
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
+
+@dataclass(frozen=True, slots=True)
+class RedactionSegment:
+    start_sec: float
+    end_sec: float
+    entity_type: str
+
+@dataclass(frozen=True, slots=True)
+class RedactResult:
+    filename: str
+    censored_path: str
+    sensitive_words: list[str]
+    redactions: list[RedactionSegment]
 
 class ComplianceManager:
     """
@@ -9,13 +23,19 @@ class ComplianceManager:
     def __init__(self):
         self.software_version: str = "2.2.1"
 
-    def generate_report(self, results: list, output_path: str):
+    def save_report(self, results: list[RedactResult], output_dir: str) -> str:
+        timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+        report_path = output_dir + f"/compliance_{timestamp}.json"
+        self.generate_report(results, str(report_path))
+        return report_path
+
+    def generate_report(self, results: list[RedactResult], output_path: str):
         """
         Generate a compliance JSON report.
         
         Params:
-            results     - list of RedactResult objects
-            output_path - file path where the report should be saved
+            results (list[RedactResult]): list of RedactResult objects
+            output_path (str): file path where the report should be saved
         """
         if not results:
             return
@@ -45,3 +65,42 @@ class ComplianceManager:
         
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2)
+
+    def merge_redactions(
+            self, 
+            sorted_indices: list[int], 
+            index_interval: dict[int, tuple[float, float]], 
+            index_labels: dict[int, str], 
+            gap_threshold: float = 0.5
+    ) -> list[RedactionSegment]:
+
+        merged_redactions = []
+        current_redaction = None
+
+        for idx in sorted_indices:
+            start_sec, end_sec = index_interval[idx]
+            entity_type = index_labels.get(idx, "UNKNOWN")
+
+            if current_redaction is None:
+                current_redaction = {
+                    "start_sec": start_sec,
+                    "end_sec": end_sec,
+                    "entity_type": entity_type,
+                }
+            else:
+                if current_redaction["entity_type"] == entity_type and (
+                    start_sec - current_redaction["end_sec"] < gap_threshold
+                ):
+                    current_redaction["end_sec"] = end_sec
+                else:
+                    merged_redactions.append(current_redaction)
+                    current_redaction = {
+                        "start_sec": start_sec,
+                        "end_sec": end_sec,
+                        "entity_type": entity_type,
+                    }
+
+            if current_redaction:
+                merged_redactions.append(current_redaction)
+
+        return merged_redactions

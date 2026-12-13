@@ -1,7 +1,13 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from waveredact.models.gguf import GGUFModel
+
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 from waveredact.audio.audio_censor import AudioCensor, AudioMaskTypes
@@ -18,14 +24,15 @@ from waveredact.pipeline.extractors.regex_extractor import RegexExtractor
 from waveredact.pipeline.mapper import ChunkMapper
 from waveredact.pipeline.orchestrator import Orchestrator
 from waveredact.pipeline.privacy_pipeline import DataPrivacyPipeline
-from waveredact.services.compliance import ComplianceManager
+from waveredact.services.compliance import ComplianceManager, RedactResult
+from waveredact.services.llama_server import LlamaServerService
 from waveredact.services.transcribe import FileData, TranscribeService
 from waveredact.utils.console import console
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class AppConfig:
     level: str
     auto: bool
@@ -35,14 +42,6 @@ class AppConfig:
     folder: str | None
     custom_labels: str | None
     server_port: int = 8080
-
-
-@dataclass(slots=True)
-class RedactResult:
-    filename: str
-    censored_path: str
-    sensitive_words: list[str]
-    redactions: list[dict]
 
 
 class WaveRedactApplication:
@@ -56,13 +55,18 @@ class WaveRedactApplication:
 
         self.chunker = Chunker()
         self.memory_manager = MemoryManager()
-        self.gpu_setup = GPUEnvironmentManager()
+        self.levels_setter = LevelSetter(
+            not self.config.auto,
+            level_name=self.config.level,
+            custom_label_file=self.config.custom_labels,
+        )
 
         self.SERVER_PORT = config.server_port
 
     def run(self) -> list[RedactResult]:
 
-        self.gpu_setup.ensure_gpu_ready()
+        gpu_setup = GPUEnvironmentManager()
+        gpu_setup.ensure_gpu_ready()
 
         if self.config.file:
             audio_manager = IOAudioManager(input_path=self.config.file, is_file=True)
@@ -76,134 +80,34 @@ class WaveRedactApplication:
             )
             return []
 
-        transcriptions = self._run_transcription_phase(audios)
+        transcriptions = self._run_transcription_phase(gpu_setup, audios)
 
-        model = None
-        server = None
+        llm_model, server = self._setup_optional_llm(gpu_setup)
 
-        levels_setter = LevelSetter(
-            not self.config.auto,
-            level_name=self.config.level,
-            custom_label_file=self.config.custom_labels,
-        )
-
-        if self.config.use_llm:
-            from waveredact.services.llama_server import LlamaServerService
-
-            llm_factory = LLMFactory(self.memory_manager, levels_setter, self.SERVER_PORT)
-            model, model_name = llm_factory.build()
-
-            try:
-                server = LlamaServerService(
-                    model_name,
-                    server_port=self.SERVER_PORT,
-                    device=self.gpu_setup.device,
-                )
-                server.start_server()
-            except Exception as exc:
-                logger.warning(
-                    "LLM server unavailable, continuing without LLM: %s", exc
-                )
-                model = None
-                server = None
+        privacy_pipeline = self._build_privacy_pipeline(llm_model)
 
         try:
-            gliner_factory = GlinerFactory(target_labels=levels_setter.target_labels)
-            gliner_model = gliner_factory.build()
-
-            gliner_extractor = GlinerExtractor(
-                gliner_model, levels_setter.target_labels, 0.5
-            )
-
-            regex_extractor = RegexExtractor(levels_setter.target_labels)
-
-            privacy_pipeline = DataPrivacyPipeline(
-                simple_extractors=[regex_extractor, gliner_extractor],
-                llm_extractor=model,
-            )
-
             results: list[RedactResult] = []
 
-            for file_data in transcriptions:
-                index_word, index_interval = file_data.to_word_and_interval_maps()
+            compliance_manager = ComplianceManager()
 
-                chunks = self.chunker.chunk_text(index_word)
-
-                mappers = [ChunkMapper(chunk) for chunk in chunks]
-
-                orchestrator = Orchestrator(
-                    index_word_pair=index_word,
-                    mappers=mappers,
-                    data_pipeline=privacy_pipeline,
-                    use_llm=self.config.use_llm and model is not None,
-                    interactive_mode=not self.config.auto,
-                    approval_callback=self.approval_callback,
-                )
-
-                full_idx_labels = orchestrator.run_audio_chunks()
-                full_idx = sorted(full_idx_labels.keys())
-                sensitive_words = [index_word[idx] for idx in full_idx]
-
-                censor_manager = AudioCensor(index_interval, full_idx)
-                if self.config.mode == "beep":
-                    censor_mode = AudioMaskTypes.BEEP
-                else:
-                    censor_mode = AudioMaskTypes.SILENCE
-
-                audio, input_path, output_path = censor_manager.censor_file(
-                    str(file_data.file_path), mode=censor_mode
-                )
-                path = audio_manager.save_censored(audio, input_path, output_path)
-
-                merged_redactions = []
-                current_redaction = None
-
-                for idx in full_idx:
-                    start_sec, end_sec = index_interval[idx]
-                    entity_type = full_idx_labels.get(idx, "UNKNOWN")
-
-                    if current_redaction is None:
-                        current_redaction = {
-                            "start_sec": start_sec,
-                            "end_sec": end_sec,
-                            "entity_type": entity_type,
-                        }
-                    else:
-                        if current_redaction["entity_type"] == entity_type and (
-                            start_sec - current_redaction["end_sec"] < 0.5
-                        ):
-                            current_redaction["end_sec"] = end_sec
-                        else:
-                            merged_redactions.append(current_redaction)
-                            current_redaction = {
-                                "start_sec": start_sec,
-                                "end_sec": end_sec,
-                                "entity_type": entity_type,
-                            }
-                if current_redaction:
-                    merged_redactions.append(current_redaction)
-
-                results.append(
-                    RedactResult(
-                        filename=file_data.file_path.name,
-                        censored_path=path,
-                        sensitive_words=sensitive_words,
-                        redactions=merged_redactions,
-                    )
-                )
+            results = [
+                self._redact_single_audio(
+                    file_data=file_data,
+                    audio_manager=audio_manager,
+                    privacy_pipeline=privacy_pipeline,
+                    compliance_manager=compliance_manager,
+                    use_llm=self.config.use_llm and llm_model is not None
+                ) 
+                for file_data in transcriptions
+            ]
 
             if results:
                 import os
-
                 first_censored_dir = os.path.dirname(results[0].censored_path)
-                compliance_manager = ComplianceManager()
-                compliance_path = os.path.join(
-                    first_censored_dir,
-                    f"compliance_{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}.json",
-                )
-                compliance_manager.generate_report(results, compliance_path)
+                output_path = compliance_manager.save_report(results, first_censored_dir)
                 console.print(
-                    f"📄 [success]Compliance report saved at {compliance_path}[/success]"
+                    f"📄 [success]Compliance report saved at {output_path}[/success]"
                 )
 
             return results
@@ -217,8 +121,8 @@ class WaveRedactApplication:
             if server:
                 server.stop_server()
 
-    def _run_transcription_phase(self, audios_paths: list[Path]) -> list[FileData]:
-        whisper_factory = WhisperFactory(self.gpu_setup)
+    def _run_transcription_phase(self, gpu_setup: GPUEnvironmentManager, audios_paths: list[Path]) -> list[FileData]:
+        whisper_factory = WhisperFactory(gpu_setup)
         whisper_model = whisper_factory.build()
 
         transcribe_serv = TranscribeService(whisper_model)
@@ -235,3 +139,91 @@ class WaveRedactApplication:
         self.memory_manager.clean_memory()
 
         return file_data
+    
+    def _setup_optional_llm(self, gpu_setup: GPUEnvironmentManager) -> tuple[GGUFModel | None, LlamaServerService | None]:
+        model, server = None, None
+
+        if self.config.use_llm:
+    
+            llm_factory = LLMFactory(self.memory_manager, self.levels_setter, self.SERVER_PORT)
+            model, model_name = llm_factory.build()
+    
+            try:
+                server = LlamaServerService(
+                    model_name,
+                    server_port=self.SERVER_PORT,
+                    device=gpu_setup.device,
+                )
+                server.start_server()
+            except Exception as exc:
+                logger.warning(
+                    "LLM server unavailable, continuing without LLM: %s", exc
+                )
+                model = None
+                server = None
+
+        return model, server
+
+    def _build_privacy_pipeline(self, llm_model: GGUFModel | None) -> DataPrivacyPipeline:
+        gliner_factory = GlinerFactory(target_labels=self.levels_setter.target_labels)
+        gliner_model = gliner_factory.build()
+        
+        gliner_extractor = GlinerExtractor(
+            gliner_model, self.levels_setter.target_labels, 0.5
+        )
+        
+        regex_extractor = RegexExtractor(self.levels_setter.target_labels)
+        
+
+        return  DataPrivacyPipeline(
+            simple_extractors=[regex_extractor, gliner_extractor],
+            llm_extractor=llm_model,
+        )
+
+    def _redact_single_audio(
+        self,
+        file_data: FileData,
+        audio_manager: IOAudioManager,
+        privacy_pipeline: DataPrivacyPipeline,
+        compliance_manager: ComplianceManager,
+        use_llm: bool,
+    ) -> RedactResult:
+        """Collante tra Chunker, Orchestrator, AudioCensor e ComplianceManager."""
+        index_word, index_interval = file_data.to_word_and_interval_maps()
+        
+        chunks = self.chunker.chunk_text(index_word)
+        
+        mappers = [ChunkMapper(chunk) for chunk in chunks]
+        
+        orchestrator = Orchestrator(
+            index_word_pair=index_word,
+            mappers=mappers,
+            data_pipeline=privacy_pipeline,
+            use_llm=use_llm,
+            interactive_mode=not self.config.auto,
+            approval_callback=self.approval_callback,
+        )
+        
+        full_idx_labels = orchestrator.run_audio_chunks()
+        full_idx = sorted(full_idx_labels.keys())
+        sensitive_words = [index_word[idx] for idx in full_idx]
+        
+        censor_manager = AudioCensor(index_interval, full_idx)
+        if self.config.mode == "beep":
+            censor_mode = AudioMaskTypes.BEEP
+        else:
+            censor_mode = AudioMaskTypes.SILENCE
+        
+        audio, input_path, output_path = censor_manager.censor_file(
+            str(file_data.file_path), mode=censor_mode
+        )
+        path = audio_manager.save_censored(audio, input_path, output_path)
+        
+        merged_redactions = compliance_manager.merge_redactions(full_idx, index_interval, full_idx_labels)
+        
+        return RedactResult(
+            filename=file_data.file_path.name,
+            censored_path=path,
+            sensitive_words=sensitive_words,
+            redactions=merged_redactions,
+        )
