@@ -9,6 +9,7 @@ from waveredact.config.level import LevelSetter
 from waveredact.core.gpu_setup import GPUEnvironmentManager
 from waveredact.core.memory_manager import MemoryManager
 from waveredact.factories.gliner_factory import GlinerFactory
+from waveredact.factories.llm_factory import LLMFactory
 from waveredact.factories.whisper_factory import WhisperFactory
 from waveredact.pipeline.chunk import Chunker
 from waveredact.pipeline.extractors.gliner_extractor import GlinerExtractor
@@ -31,6 +32,7 @@ class AppConfig:
     file: str | None
     folder: str | None
     custom_labels: str | None
+    server_port: int = 8080
 
 @dataclass(slots=True)
 class RedactResult:
@@ -51,7 +53,7 @@ class WaveRedactApplication:
         self.chunker = Chunker()
         self.gpu_setup = GPUEnvironmentManager()
 
-        self.SERVER_PORT = 8080
+        self.SERVER_PORT = config.server_port
 
     def run(self) -> list[RedactResult]:
 
@@ -91,26 +93,13 @@ class WaveRedactApplication:
             levels_setter = LevelSetter(not self.config.auto, level_name=self.config.level, custom_label_file=self.config.custom_labels)
             
             if self.config.use_llm:
-                from waveredact.models.gguf import GGUFModel
                 from waveredact.services.llama_server import LlamaServerService
-
-                avail_ram = memory_manager.get_available_ram()
-
-                if avail_ram <= 8:
-                    console.print(f"[yellow]⚠️  Detected {avail_ram:.1f}GB of available RAM (<= 8GB)[/yellow]")
-                    console.print("[info]📉 Loading smaller model (Gemma-3-4b) for better performance and stability.[/info]")
-                    MODEL_NAME = "gemma-3-4b-it-UD-Q5_K_XL.gguf"
-                    REPO_ID = "unsloth/gemma-3-4b-it-GGUF"
-                else:
-                    console.print(f"[green]✅ Detected {avail_ram:.1f}GB of available RAM (> 8GB)[/green]")
-                    console.print("[info]🚀 Loading the optimal model (Qwen2.5-7B) for best quality.[/info]")
-                    MODEL_NAME = "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
-                    REPO_ID = "bartowski/Qwen2.5-7B-Instruct-GGUF"
-
-                model = GGUFModel(MODEL_NAME, REPO_ID, server_port=self.SERVER_PORT, labels=levels_setter.target_labels)        
-
+                
+                llm_factory = LLMFactory(memory_manager, levels_setter)
+                model = llm_factory.build()
+                   
                 try:
-                    server = LlamaServerService(MODEL_NAME, server_port=self.SERVER_PORT, device=self.gpu_setup.device)    
+                    server = LlamaServerService(llm_factory.model_name, server_port=self.SERVER_PORT, device=self.gpu_setup.device)    
                     server.start_server()
                 except Exception as exc:
                     logger.warning("LLM server unavailable, continuing without LLM: %s", exc)
@@ -119,13 +108,8 @@ class WaveRedactApplication:
 
             gliner_factory = GlinerFactory(target_labels=levels_setter.target_labels)
             gliner_model = gliner_factory.build()
-            gliner_threshold = gliner_factory.threshold
 
-            gliner_extractor = GlinerExtractor(
-                gliner_model,
-                levels_setter.target_labels,
-                gliner_threshold,
-            )
+            gliner_extractor = GlinerExtractor(gliner_model,levels_setter.target_labels,0.5)
                         
             regex_extractor = RegexExtractor(levels_setter.target_labels)
 
@@ -156,13 +140,14 @@ class WaveRedactApplication:
                 full_idx = sorted(full_idx_labels.keys())
                 sensitive_words = [index_word[idx] for idx in full_idx]
 
-                censor_manager = AudioCensor(audio_manager, index_interval, full_idx)
+                censor_manager = AudioCensor(index_interval, full_idx)
                 if self.config.mode == 'beep':
                     censor_mode = AudioMaskTypes.BEEP
                 else:
                     censor_mode = AudioMaskTypes.SILENCE
 
-                censored_file = censor_manager.censor_file(str(filedata.file_path), mode=censor_mode)
+                audio, input_path, output_path = censor_manager.censor_file(str(filedata.file_path), mode=censor_mode)
+                path = audio_manager.save_censored(audio, input_path, output_path)
                 
                 merged_redactions = []
                 current_redaction = None
@@ -192,7 +177,7 @@ class WaveRedactApplication:
 
                 results.append(RedactResult(
                     filename=filedata.file_path.name,
-                    censored_path=censored_file,
+                    censored_path=path,
                     sensitive_words=sensitive_words,
                     redactions=merged_redactions
                 ))

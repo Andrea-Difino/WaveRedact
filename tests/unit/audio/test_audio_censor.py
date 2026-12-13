@@ -12,12 +12,15 @@ from waveredact.audio.audio_manager import IOAudioManager
 class TestAudioCensor:
 
     @pytest.fixture
+    def audio_manager(self):
+        return IOAudioManager()
+
+    @pytest.fixture
     def audio_censor(self, tmp_path):
         """tmp_path for the censored test audio"""
         test_dir = str(tmp_path / "censored_test_output")
         timestamps = {0:(1.0,2.0)}
-        audio_manager = IOAudioManager()
-        return AudioCensor(audio_manager, timestamps, [0], rel_output_dir=test_dir)
+        return AudioCensor(timestamps, [0], rel_output_dir=test_dir)
 
     @pytest.fixture
     def dummy_audio_file(self, tmp_path):
@@ -36,17 +39,15 @@ class TestAudioCensor:
         (AudioMaskTypes.BEEP, -9.24)
     ])
 
-    def test_censor_file_applies_correct_mask(self, audio_censor, dummy_audio_file, mode, expected_dbfs):
+    def test_censor_file_applies_correct_mask(self, audio_manager, audio_censor, dummy_audio_file, mode, expected_dbfs):
         """
         Verify if censor is correctly applied to the audio
         """
         start_sec = 1.0
         end_sec = 2.0
 
-        output_path = audio_censor.censor_file(
-            input_path=dummy_audio_file,
-            mode=mode
-        )
+        audio, input_path, output_path = audio_censor.censor_file(dummy_audio_file, mode=mode)
+        output_path = audio_manager.save_censored(audio, input_path, output_path)
         
         assert os.path.exists(output_path), "Censor file was not created"
 

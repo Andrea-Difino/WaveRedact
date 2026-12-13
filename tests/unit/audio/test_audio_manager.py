@@ -1,6 +1,8 @@
 import pytest
-from waveredact.audio.audio_manager import IOAudioManager
 from pydub.generators import Sine
+
+from waveredact.audio.audio_manager import IOAudioManager
+
 
 class TestAudioManager:
 
