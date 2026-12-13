@@ -24,6 +24,7 @@ from waveredact.utils.console import console
 
 logger = logging.getLogger(__name__)
 
+
 @dataclass(slots=True)
 class AppConfig:
     level: str
@@ -35,6 +36,7 @@ class AppConfig:
     custom_labels: str | None
     server_port: int = 8080
 
+
 @dataclass(slots=True)
 class RedactResult:
     filename: str
@@ -42,11 +44,12 @@ class RedactResult:
     sensitive_words: list[str]
     redactions: list[dict]
 
+
 class WaveRedactApplication:
     def __init__(
-        self, 
-        config: AppConfig, 
-        approval_callback: Callable[[list[str]], bool] | None = None
+        self,
+        config: AppConfig,
+        approval_callback: Callable[[list[str]], bool] | None = None,
     ):
         self.config = config
         self.approval_callback = approval_callback
@@ -60,51 +63,65 @@ class WaveRedactApplication:
     def run(self) -> list[RedactResult]:
 
         self.gpu_setup.ensure_gpu_ready()
-        
+
         if self.config.file:
             audio_manager = IOAudioManager(input_path=self.config.file, is_file=True)
         else:
-            audio_manager = IOAudioManager(input_path=self.config.folder, is_file=False) # type: ignore
-            
+            audio_manager = IOAudioManager(input_path=self.config.folder, is_file=False)  # type: ignore
+
         audios = audio_manager.get_audio()
         if not audios:
-            console.print("[warning]⚠️ There's no audio to process. Terminating process...[/warning]")
+            console.print(
+                "[warning]⚠️ There's no audio to process. Terminating process...[/warning]"
+            )
             return []
 
         transcriptions = self._run_transcription_phase(audios)
-        
+
         model = None
         server = None
 
-        try:
-            levels_setter = LevelSetter(not self.config.auto, level_name=self.config.level, custom_label_file=self.config.custom_labels)
-            
-            if self.config.use_llm:
-                from waveredact.services.llama_server import LlamaServerService
-                
-                llm_factory = LLMFactory(self.memory_manager, levels_setter)
-                model = llm_factory.build()
-                   
-                try:
-                    server = LlamaServerService(llm_factory.model_name, server_port=self.SERVER_PORT, device=self.gpu_setup.device)    
-                    server.start_server()
-                except Exception as exc:
-                    logger.warning("LLM server unavailable, continuing without LLM: %s", exc)
-                    model = None
-                    server = None
+        levels_setter = LevelSetter(
+            not self.config.auto,
+            level_name=self.config.level,
+            custom_label_file=self.config.custom_labels,
+        )
 
+        if self.config.use_llm:
+            from waveredact.services.llama_server import LlamaServerService
+
+            llm_factory = LLMFactory(self.memory_manager, levels_setter, self.SERVER_PORT)
+            model, model_name = llm_factory.build()
+
+            try:
+                server = LlamaServerService(
+                    model_name,
+                    server_port=self.SERVER_PORT,
+                    device=self.gpu_setup.device,
+                )
+                server.start_server()
+            except Exception as exc:
+                logger.warning(
+                    "LLM server unavailable, continuing without LLM: %s", exc
+                )
+                model = None
+                server = None
+
+        try:
             gliner_factory = GlinerFactory(target_labels=levels_setter.target_labels)
             gliner_model = gliner_factory.build()
 
-            gliner_extractor = GlinerExtractor(gliner_model,levels_setter.target_labels,0.5)
-                        
+            gliner_extractor = GlinerExtractor(
+                gliner_model, levels_setter.target_labels, 0.5
+            )
+
             regex_extractor = RegexExtractor(levels_setter.target_labels)
 
             privacy_pipeline = DataPrivacyPipeline(
                 simple_extractors=[regex_extractor, gliner_extractor],
                 llm_extractor=model,
             )
-            
+
             results: list[RedactResult] = []
 
             for file_data in transcriptions:
@@ -113,14 +130,14 @@ class WaveRedactApplication:
                 chunks = self.chunker.chunk_text(index_word)
 
                 mappers = [ChunkMapper(chunk) for chunk in chunks]
-                
+
                 orchestrator = Orchestrator(
                     index_word_pair=index_word,
                     mappers=mappers,
                     data_pipeline=privacy_pipeline,
                     use_llm=self.config.use_llm and model is not None,
                     interactive_mode=not self.config.auto,
-                    approval_callback=self.approval_callback
+                    approval_callback=self.approval_callback,
                 )
 
                 full_idx_labels = orchestrator.run_audio_chunks()
@@ -128,14 +145,16 @@ class WaveRedactApplication:
                 sensitive_words = [index_word[idx] for idx in full_idx]
 
                 censor_manager = AudioCensor(index_interval, full_idx)
-                if self.config.mode == 'beep':
+                if self.config.mode == "beep":
                     censor_mode = AudioMaskTypes.BEEP
                 else:
                     censor_mode = AudioMaskTypes.SILENCE
 
-                audio, input_path, output_path = censor_manager.censor_file(str(file_data.file_path), mode=censor_mode)
+                audio, input_path, output_path = censor_manager.censor_file(
+                    str(file_data.file_path), mode=censor_mode
+                )
                 path = audio_manager.save_censored(audio, input_path, output_path)
-                
+
                 merged_redactions = []
                 current_redaction = None
 
@@ -147,35 +166,45 @@ class WaveRedactApplication:
                         current_redaction = {
                             "start_sec": start_sec,
                             "end_sec": end_sec,
-                            "entity_type": entity_type
+                            "entity_type": entity_type,
                         }
                     else:
-                        if current_redaction["entity_type"] == entity_type and (start_sec - current_redaction["end_sec"] < 0.5):
+                        if current_redaction["entity_type"] == entity_type and (
+                            start_sec - current_redaction["end_sec"] < 0.5
+                        ):
                             current_redaction["end_sec"] = end_sec
                         else:
                             merged_redactions.append(current_redaction)
                             current_redaction = {
                                 "start_sec": start_sec,
                                 "end_sec": end_sec,
-                                "entity_type": entity_type
+                                "entity_type": entity_type,
                             }
                 if current_redaction:
                     merged_redactions.append(current_redaction)
 
-                results.append(RedactResult(
-                    filename=file_data.file_path.name,
-                    censored_path=path,
-                    sensitive_words=sensitive_words,
-                    redactions=merged_redactions
-                ))
-                
+                results.append(
+                    RedactResult(
+                        filename=file_data.file_path.name,
+                        censored_path=path,
+                        sensitive_words=sensitive_words,
+                        redactions=merged_redactions,
+                    )
+                )
+
             if results:
                 import os
+
                 first_censored_dir = os.path.dirname(results[0].censored_path)
                 compliance_manager = ComplianceManager()
-                compliance_path = os.path.join(first_censored_dir, f"compliance_{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}.json")
+                compliance_path = os.path.join(
+                    first_censored_dir,
+                    f"compliance_{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}.json",
+                )
                 compliance_manager.generate_report(results, compliance_path)
-                console.print(f"📄 [success]Compliance report saved at {compliance_path}[/success]")
+                console.print(
+                    f"📄 [success]Compliance report saved at {compliance_path}[/success]"
+                )
 
             return results
         except (FileNotFoundError, ValueError) as e:
@@ -191,11 +220,11 @@ class WaveRedactApplication:
     def _run_transcription_phase(self, audios_paths: list[Path]) -> list[FileData]:
         whisper_factory = WhisperFactory(self.gpu_setup)
         whisper_model = whisper_factory.build()
-        
+
         transcribe_serv = TranscribeService(whisper_model)
 
         file_data: list[FileData] = []
-        
+
         for filedata in transcribe_serv.transcribe_batch(audios_paths):
             console.print(f"[success]Processed audio {filedata.file_path}[/success]")
             console.print(f"Complete sentence: [info]{filedata.full_text}[/info]\n")

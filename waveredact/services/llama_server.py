@@ -4,6 +4,7 @@ import math
 import multiprocessing
 import os
 import platform
+import socket
 import stat
 import subprocess
 import tarfile
@@ -44,13 +45,27 @@ class LlamaServerService:
         self.path = os.path.join(self.model_dir, self.file_gguf)
 
         self.process = None
-        self.server_port = server_port 
+        self.server_port = self._resolve_port(server_port) 
         self.device = device
 
         self.exe_name, self.download_url = self._get_os_config()
 
         self._init_server()
         atexit.register(self.stop_server)
+
+    def _resolve_port(self, preferred_port: int) -> int:
+        """Use preferred_port if free, otherwise requests a free port to the SO"""
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if s.connect_ex(("127.0.0.1", preferred_port)) != 0:
+                return preferred_port
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            free_port = s.getsockname()[1]
+            console.print(
+                f"[warning]⚠️ Port {preferred_port} in use. Switching to free port {free_port}.[/warning]"
+            )
+        return free_port
 
     def _get_os_config(self) -> tuple[str, str]:
         """Use Github API to obtain the exe file and the URL for the last available release"""
@@ -146,23 +161,14 @@ class LlamaServerService:
         
         console.print("[success]✅ Llama server ready to run![/success]")
 
-    def _is_port_in_use(self, port: int) -> bool:
-        import socket
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            return s.connect_ex(('localhost', port)) == 0
-
     def start_server(self):
         """
         Start the Llama model server in a separate process.
         """
-        if self._is_port_in_use(self.server_port):
-            console.print(f"[error]❌ Port {self.server_port} is already in use. Cannot start LLM server.[/error]")
-            raise RuntimeError(f"Port {self.server_port} is already in use")
-
-        console.print("[info]Starting Llama server...[/info]")
+        self.server_port = self._resolve_port(self.server_port)
+        console.print(f"[info]Starting Llama server on port {self.server_port}...[/info]")
 
         ngl = self._get_optimal_ngl()
-
         threads = "4"
         
         if platform.system().lower() == "darwin" and platform.machine().lower() in ["arm64", "aarch64"]:
@@ -185,14 +191,19 @@ class LlamaServerService:
         self.process = subprocess.Popen(
             command,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
+            stderr=subprocess.PIPE,
+            text=True,
         )
 
         server_ready = False 
         with console.status("Waiting for Llama server to be ready...", spinner="dots"):
             for _ in range(100):
+                if self.process.poll() is not None:
+                    err_output = self.process.stderr.read() if self.process.stderr else ""
+                    raise RuntimeError(f"Llama server terminated unexpectedly: {err_output.strip()}")
+                
                 try:
-                    res = requests.get(f"http://localhost:{self.server_port}/health")
+                    res = requests.get(f"http://localhost:{self.server_port}/health", timeout=2)
                     if res.status_code == 200:
                         server_ready = True
                         break
@@ -201,7 +212,8 @@ class LlamaServerService:
                 time.sleep(1)
         
         if not server_ready:
-            console.print("[error]❌ Server didn't start in time[/error]")
+            self.stop_server()
+            console.print("[error]Server didn't start in time[/error]")
             raise RuntimeError("Server didn't start in time")
 
         console.print("[success]✅ Server ready[/success]\n")
