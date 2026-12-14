@@ -63,7 +63,7 @@ class WaveRedactApplication:
 
         self.SERVER_PORT = config.server_port
 
-    def run(self) -> list[RedactResult]:
+    def run(self) -> None:
 
         gpu_setup = GPUEnvironmentManager()
         gpu_setup.ensure_gpu_ready()
@@ -78,7 +78,6 @@ class WaveRedactApplication:
             console.print(
                 "[warning]⚠️ There's no audio to process. Terminating process...[/warning]"
             )
-            return []
 
         transcriptions = self._run_transcription_phase(gpu_setup, audios)
 
@@ -105,18 +104,12 @@ class WaveRedactApplication:
             if results:
                 import os
                 first_censored_dir = os.path.dirname(results[0].censored_path)
-                output_path = compliance_manager.save_report(results, first_censored_dir)
-                console.print(
-                    f"📄 [success]Compliance report saved at {output_path}[/success]"
-                )
+                compliance_manager.save_report(results, first_censored_dir)
 
-            return results
         except (FileNotFoundError, ValueError) as e:
             console.print(f"[bold red]❌ Configuration Error:[/bold red] {e}")
-            return []
         except Exception as e:
             console.print(f"[bold red]❌ An unexpected error occurred:[/bold red] {e}")
-            return []
         finally:
             if server:
                 server.stop_server()
