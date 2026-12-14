@@ -17,7 +17,7 @@ load_dotenv(dotenv_path=env_path)
 
 logger = logging.getLogger(__name__)
 FORMAT = '%(asctime)s %(message)s'
-logging.basicConfig(datefmt=FORMAT, level=logging.WARNING, force=True)
+logging.basicConfig(datefmt=FORMAT, level=logging.ERROR, force=True)
 
 class GGUFModel(Model):
     """
@@ -88,7 +88,7 @@ class GGUFModel(Model):
             try:
                 return json.loads(json_match.group(0))
             except json.JSONDecodeError as e:
-                logger.warning(f"Failed to parse cleaned JSON: {e}")
+                logger.warning(f"\nFailed to parse cleaned JSON: {e}")
 
                 fallback_data = {"word_analysis": []}
                 
@@ -134,13 +134,10 @@ class GGUFModel(Model):
                 if reported_id is not None and reported_word is not None:
                     if reported_id in chunk and reported_word in chunk[reported_id]:
                         list_sensitive_ids[reported_id] = reported_label
-                        
                     else:
-                        logger.warning(f"LLM hallucinated ID {reported_id} for word '{reported_word}'. Attempting recovery...")
                         for real_id, real_word in chunk.items():
                             if reported_word in real_word:
                                 list_sensitive_ids[real_id] = reported_label
-                                logger.warning("ID recovered")
                                 break
         
         return list_sensitive_ids
@@ -173,5 +170,5 @@ class GGUFModel(Model):
                 return {}
 
         except Exception as e:
-            logger.warning(f"Error during LLM inference: {e}")
+            logger.error(f"Error during LLM inference: {e}")
             return {}
