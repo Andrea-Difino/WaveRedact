@@ -87,7 +87,8 @@ class LevelSetter:
         
         answer = questionary.select(
             "Select the level of censor you like:",
-            choices=choices
+            choices=choices,
+            qmark=""
         ).ask()
         
         return answer

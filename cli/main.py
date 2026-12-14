@@ -32,7 +32,8 @@ def ask_user_approval(sensitive_words: list[str]) -> bool:
     print(sensitive_words)
     return questionary.confirm(
         "Are they all correct?",
-        default=True
+        default=True,
+        qmark=""
     ).ask()
 
 @click.command()
