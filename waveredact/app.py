@@ -26,8 +26,10 @@ from waveredact.pipeline.orchestrator import Orchestrator
 from waveredact.pipeline.privacy_pipeline import DataPrivacyPipeline
 from waveredact.services.compliance import ComplianceManager, RedactResult
 from waveredact.services.llama_server import LlamaServerService
+from waveredact.services.process_lock import InterProcessQueueLock
 from waveredact.services.transcribe import FileData, TranscribeService
 from waveredact.utils.console import console
+from waveredact.utils.path_utils import get_app_data_dir
 
 logger = logging.getLogger(__name__)
 
@@ -78,41 +80,42 @@ class WaveRedactApplication:
             console.print(
                 "[warning]⚠️ There's no audio to process. Terminating process...[/warning]"
             )
+            return
 
-        transcriptions = self._run_transcription_phase(gpu_setup, audios)
+        lock_file = get_app_data_dir() / "waveredact_gpu.lock"
 
-        llm_model, server = self._setup_optional_llm(gpu_setup)
+        with InterProcessQueueLock(lock_file):
 
-        privacy_pipeline = self._build_privacy_pipeline(llm_model)
+            server: LlamaServerService | None = None
+            try:
+                transcriptions = self._run_transcription_phase(gpu_setup, audios)
+                llm_model, server = self._setup_optional_llm(gpu_setup)
+                privacy_pipeline = self._build_privacy_pipeline(llm_model)
 
-        try:
-            results: list[RedactResult] = []
+                compliance_manager = ComplianceManager()
 
-            compliance_manager = ComplianceManager()
+                results: list[RedactResult] = [
+                    self._redact_single_audio(
+                        file_data=file_data,
+                        audio_manager=audio_manager,
+                        privacy_pipeline=privacy_pipeline,
+                        compliance_manager=compliance_manager,
+                        use_llm=self.config.use_llm and llm_model is not None
+                    ) 
+                    for file_data in transcriptions
+                ]
 
-            results = [
-                self._redact_single_audio(
-                    file_data=file_data,
-                    audio_manager=audio_manager,
-                    privacy_pipeline=privacy_pipeline,
-                    compliance_manager=compliance_manager,
-                    use_llm=self.config.use_llm and llm_model is not None
-                ) 
-                for file_data in transcriptions
-            ]
+                if results:
+                    first_censored_dir = Path(results[0].censored_path).parent
+                    compliance_manager.save_report(results, str(first_censored_dir))
 
-            if results:
-                import os
-                first_censored_dir = os.path.dirname(results[0].censored_path)
-                compliance_manager.save_report(results, first_censored_dir)
-
-        except (FileNotFoundError, ValueError) as e:
-            console.print(f"[bold red]❌ Configuration Error:[/bold red] {e}")
-        except Exception as e:
-            console.print(f"[bold red]❌ An unexpected error occurred:[/bold red] {e}")
-        finally:
-            if server:
-                server.stop_server()
+            except (FileNotFoundError, ValueError) as e:
+                console.print(f"[bold red]❌ Configuration Error:[/bold red] {e}")
+            except Exception as e:
+                console.print(f"[bold red]❌ An unexpected error occurred:[/bold red] {e}")
+            finally:
+                if server:
+                    server.stop_server()
 
     def _run_transcription_phase(self, gpu_setup: GPUEnvironmentManager, audios_paths: list[Path]) -> list[FileData]:
         whisper_factory = WhisperFactory(gpu_setup)
