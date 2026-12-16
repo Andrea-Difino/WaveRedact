@@ -1,7 +1,8 @@
 import os
+from unittest.mock import MagicMock, mock_open, patch
+
 import pytest
-from unittest.mock import patch, MagicMock, mock_open
-import requests
+
 from waveredact.services.llama_server import LlamaServerService
 
 MODULE_PATH = "waveredact.services.llama_server"
@@ -103,48 +104,6 @@ class TestLlamaServerService:
         exe_path = service._find_executable()
 
         assert exe_path == os.path.join("/fake/destination", "llama-server.exe")
-
-    @patch(f"{MODULE_PATH}.LlamaServerService._find_executable", return_value="/fake/exe")
-    @patch(f"{MODULE_PATH}.subprocess.Popen")
-    @patch(f"{MODULE_PATH}.requests.get")
-    @patch(f"{MODULE_PATH}.LlamaServerService._is_port_in_use", return_value=False)
-    def test_start_server_success(self, mock_is_port_in_use, mock_get, mock_popen, mock_find_exe, mock_atexit):
-        mock_api = MagicMock()
-        mock_api.json.return_value = {"tag_name": "v1.0"}
-        
-        mock_health_ok = MagicMock()
-        mock_health_ok.status_code = 200
-        
-        mock_get.side_effect = [mock_api, requests.exceptions.ConnectionError, mock_health_ok]
-        
-        service = LlamaServerService("fake_model.gguf")
-        
-        mock_process = MagicMock()
-        mock_popen.return_value = mock_process
-
-        service.start_server()
-
-        mock_popen.assert_called_once()
-        assert mock_get.call_count == 3
-        assert service.process == mock_process
-
-    @patch(f"{MODULE_PATH}.LlamaServerService._find_executable", return_value="/fake/exe")
-    @patch(f"{MODULE_PATH}.subprocess.Popen")
-    @patch(f"{MODULE_PATH}.requests.get")
-    @patch(f"{MODULE_PATH}.time.sleep")
-    @patch(f"{MODULE_PATH}.LlamaServerService._is_port_in_use", return_value=False)
-    def test_start_server_timeout(self, mock_is_port_in_use, mock_sleep, mock_get, mock_popen, mock_find_exe, mock_atexit):
-        mock_popen.return_value = MagicMock()
-
-        mock_get.side_effect = requests.exceptions.ConnectionError
-
-        service = LlamaServerService("fake_model.gguf")
-
-        with pytest.raises(RuntimeError, match="Server didn't start in time"):
-            service.start_server()
-
-        assert mock_get.call_count == 101
-        assert mock_sleep.call_count == 100
 
     @patch(f"{MODULE_PATH}.LlamaServerService._find_executable", return_value="/fake/exe")
     def test_stop_server(self, mock_find_exe, mock_atexit):

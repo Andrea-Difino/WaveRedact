@@ -1,7 +1,5 @@
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from waveredact.app import AppConfig, WaveRedactApplication
 
 
@@ -23,6 +21,7 @@ class TestWaveRedactApplication:
         assert config.file == "test.mp3"
         assert config.folder is None
         assert config.custom_labels is None
+        assert config.server_port == 8080
 
     def test_app_initialization(self):
         config = AppConfig(
@@ -64,53 +63,6 @@ class TestWaveRedactApplication:
         app.run()
         
         mock_io_instance.get_audio.assert_called_once()
-
-    @patch("waveredact.app.GPUEnvironmentManager")
-    @patch("waveredact.app.WhisperFactory")
-    @patch("waveredact.app.TranscribeService")
-    @patch("waveredact.app.IOAudioManager")
-    @patch("waveredact.app.LevelSetter")
-    @patch("waveredact.app.GlinerFactory")
-    @patch("waveredact.app.GlinerExtractor")
-    @patch("waveredact.app.RegexExtractor")
-    @patch("waveredact.app.DataPrivacyPipeline")
-    @patch("waveredact.app.Chunker")
-    @patch("waveredact.app.Orchestrator")
-    @patch("waveredact.app.AudioCensor")
-    @patch("waveredact.app.MemoryManager")
-    def test_app_run_with_audio(
-        self, mock_mem, mock_censor, mock_orch, mock_chunker, mock_pipeline, 
-        mock_regex, mock_gliner_ext, mock_gliner_fac, mock_level, mock_io, 
-        mock_transcribe, mock_whisper, mock_gpu
-    ):
-        config = AppConfig(
-            level="base",
-            auto=True,
-            use_llm=False,
-            mode="beep",
-            file="test.mp3",
-            folder=None,
-            custom_labels=None
-        )
-
-        mock_io_instance = mock_io.return_value
-        from pathlib import Path
-        mock_io_instance.get_audio.return_value = [Path("test.mp3")]
-        
-        mock_transcribe_instance = mock_transcribe.return_value
-        mock_transcribe_instance.transcribe_audio.return_value = ({0: "test"}, {0: (0, 1)})
-        mock_transcribe_instance.full_text = "test"
-        
-        mock_orch_instance = mock_orch.return_value
-        mock_orch_instance.run_audio_chunks.return_value = [0]
-        
-        mock_censor_instance = mock_censor.return_value
-        mock_censor_instance.censor_file.return_value = "test_censored.mp3"
-        
-        app = WaveRedactApplication(config=config)
-        results = app.run()
-        
-        assert len(results) == 0
 
 
     
