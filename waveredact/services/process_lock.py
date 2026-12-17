@@ -1,15 +1,24 @@
 from __future__ import annotations
 
+import errno
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import BinaryIO, Self
 
 if os.name == "nt":
     import msvcrt
 else:
     import fcntl
+
+_LOCK_CONTENTION_ERRNOS = frozenset({
+    errno.EACCES,
+    errno.EAGAIN,
+    errno.EWOULDBLOCK,
+    errno.EDEADLK,
+})
 
 
 class InterProcessQueueLock:
@@ -17,24 +26,39 @@ class InterProcessQueueLock:
     Cross-platform context manager to serialize access to GPU/VRAM between mutliple application instances started simultaneously
     """
 
-    def __init__(self, lock_path: Path, poll_interval: float = 0.5):
+    def __init__(self, lock_path: Path, on_wait: Callable[[], None] | None = None, poll_interval: float = 0.5, ):
         self.lock_path = lock_path
         self.poll_interval = poll_interval
+        self.on_wait = on_wait
         self._file = None
 
     def __enter__(self) -> Self:
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = open(self.lock_path, "w", encoding="utf-8")
+        self._file = open(self.lock_path, "a+b")
 
-        while True:
-            try:
-                self._try_lock()
-                break
-            except OSError:
+        try:
+            self._try_lock()
+        except OSError as exc:
+            if exc.errno not in _LOCK_CONTENTION_ERRNOS:
+                self._close_file()
+                raise
+                
+            if self.on_wait:
+                self.on_wait()
+
+            while True:
                 time.sleep(self.poll_interval)
+                try:
+                    self._try_lock()
+                    break
+                except OSError as retry_exc:
+                    if retry_exc.errno not in _LOCK_CONTENTION_ERRNOS:
+                        self._close_file()
+                        raise
 
         self._file.seek(0)
-        self._file.write(str(os.getpid()))
+        self._file.truncate()
+        self._file.write(b"L" + str(os.getpid()).encode("ascii"))
         self._file.flush()
         return self
 
@@ -48,8 +72,12 @@ class InterProcessQueueLock:
             try:
                 self._unlock()
             finally:
-                self._file.close()
-                self._file = None
+                self._close_file()
+
+    def _close_file(self) -> None:
+        if self._file is not None:
+            self._file.close()
+            self._file = None
 
     def _try_lock(self) -> None:
         assert self._file is not None

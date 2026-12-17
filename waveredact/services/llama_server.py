@@ -45,7 +45,7 @@ class LlamaServerService:
         self.path = os.path.join(self.model_dir, self.file_gguf)
 
         self.process = None
-        self.server_port = self._resolve_port(server_port) 
+        self.server_port = server_port
         self.device = device
 
         self.exe_name, self.download_url = self._get_os_config()
@@ -191,7 +191,7 @@ class LlamaServerService:
         self.process = subprocess.Popen(
             command,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
         )
 
@@ -199,15 +199,14 @@ class LlamaServerService:
         with console.status("Waiting for Llama server to be ready...", spinner="dots"):
             for _ in range(100):
                 if self.process.poll() is not None:
-                    err_output = self.process.stderr.read() if self.process.stderr else ""
-                    raise RuntimeError(f"Llama server terminated unexpectedly: {err_output.strip()}")
+                    raise RuntimeError("Llama server terminated unexpectedly")
                 
                 try:
                     res = requests.get(f"http://localhost:{self.server_port}/health", timeout=2)
                     if res.status_code == 200:
                         server_ready = True
                         break
-                except requests.exceptions.ConnectionError:
+                except requests.exceptions.RequestException:
                     pass
                 time.sleep(1)
         

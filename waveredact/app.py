@@ -67,9 +67,6 @@ class WaveRedactApplication:
 
     def run(self) -> None:
 
-        gpu_setup = GPUEnvironmentManager()
-        gpu_setup.ensure_gpu_ready()
-
         if self.config.file:
             audio_manager = IOAudioManager(input_path=self.config.file, is_file=True)
         else:
@@ -84,7 +81,14 @@ class WaveRedactApplication:
 
         lock_file = get_app_data_dir() / "waveredact_gpu.lock"
 
-        with InterProcessQueueLock(lock_file):
+        with InterProcessQueueLock(
+            lock_file, 
+            on_wait = lambda: console.print(
+                "[yellow]Another WaveRedact instance is currently using the GPU. Waiting in queue...[/yellow]\n"
+            )
+        ):
+            gpu_setup = GPUEnvironmentManager()
+            gpu_setup.ensure_gpu_ready()
 
             server: LlamaServerService | None = None
             try:
