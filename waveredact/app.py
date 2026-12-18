@@ -47,6 +47,14 @@ class AppConfig:
 
 
 class WaveRedactApplication:
+    """
+        Facade class with a main method run() to run the entire redaction pipeline.
+
+        Attributes:
+            config (AppConfig): dataclass used to get values set by the user in the terminal and the server default port
+            approval_callback (Callable[[list[str]], bool]): callback used in the interactive mode to ask the user if the labels found are good or not
+            SERVER_PORT (int): port used to host the llama server
+    """
     def __init__(
         self,
         config: AppConfig,
@@ -55,9 +63,9 @@ class WaveRedactApplication:
         self.config = config
         self.approval_callback = approval_callback
 
-        self.chunker = Chunker()
-        self.memory_manager = MemoryManager()
-        self.levels_setter = LevelSetter(
+        self._chunker = Chunker()
+        self._memory_manager = MemoryManager()
+        self._levels_setter = LevelSetter(
             not self.config.auto,
             level_name=self.config.level,
             custom_label_file=self.config.custom_labels,
@@ -136,7 +144,7 @@ class WaveRedactApplication:
 
         del whisper_model
         del transcribe_serv
-        self.memory_manager.clean_memory()
+        self._memory_manager.clean_memory()
 
         return file_data
     
@@ -145,7 +153,7 @@ class WaveRedactApplication:
 
         if self.config.use_llm:
     
-            llm_factory = LLMFactory(self.memory_manager, self.levels_setter, self.SERVER_PORT)
+            llm_factory = LLMFactory(self._memory_manager, self._levels_setter, self.SERVER_PORT)
             model, model_name = llm_factory.build()
     
             try:
@@ -165,14 +173,14 @@ class WaveRedactApplication:
         return model, server
 
     def _build_privacy_pipeline(self, llm_model: GGUFModel | None) -> DataPrivacyPipeline:
-        gliner_factory = GlinerFactory(target_labels=self.levels_setter.target_labels)
+        gliner_factory = GlinerFactory(target_labels=self._levels_setter.target_labels)
         gliner_model = gliner_factory.build()
         
         gliner_extractor = GlinerExtractor(
-            gliner_model, self.levels_setter.target_labels, 0.5
+            gliner_model, self._levels_setter.target_labels, 0.5
         )
         
-        regex_extractor = RegexExtractor(self.levels_setter.target_labels)
+        regex_extractor = RegexExtractor(self._levels_setter.target_labels)
         
 
         return  DataPrivacyPipeline(
@@ -191,7 +199,7 @@ class WaveRedactApplication:
         """Collante tra Chunker, Orchestrator, AudioCensor e ComplianceManager."""
         index_word, index_interval = file_data.to_word_and_interval_maps()
         
-        chunks = self.chunker.chunk_text(index_word)
+        chunks = self._chunker.chunk_text(index_word)
         
         mappers = [ChunkMapper(chunk) for chunk in chunks]
         
