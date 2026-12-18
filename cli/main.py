@@ -82,7 +82,7 @@ def main(level: str, auto: bool, use_llm: bool, mode: str, file: str, folder: st
         custom_labels=custom_labels
     )
 
-    app = WaveRedactApplication(config=config, approval_callback=ask_user_approval)
+    app = WaveRedactApplication(config=config, approval_callback=ask_user_approval if not auto else None)
     app.run()
     end = time.time()
     console.print("[info]Thanks for using waveredact! 🌊[/info]")
