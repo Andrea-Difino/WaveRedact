@@ -1,6 +1,7 @@
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 
@@ -31,21 +32,26 @@ class ComplianceManager:
     def __init__(self):
         self._software_version: str = "3.0.0"
 
-    def save_report(self, results: list[RedactResult], output_dir: str) -> None:
+    def save_report(self, results: list[RedactResult], output_dir: str | Path) -> None:
         """
         Save the report in the same dir of the censored files.
 
         Params:
             results (list[RedactResult]): list of RedactResult objects
-            output_path (str) : output path of the compliance file
+            output_dir (str) : output dir of the compliance file
         """
-        timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
-        report_path = output_dir + f"/compliance_{timestamp}.json"
         report = self.generate_report(results)
+        if report is None:
+            return
+        
+        timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+        target_dir = Path(output_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
 
-        if report:
-            with open(report_path, "w", encoding="utf-8") as f:
-                json.dump(report, f, indent=2)
+        report_path = target_dir / f"compliance_{timestamp}.json"
+
+        with open(report_path, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
 
         print(f"📄 Compliance report saved at {report_path}")
 
@@ -56,23 +62,31 @@ class ComplianceManager:
         Params:
             results (list[RedactResult]): list of RedactResult objects
         """
+        if not results:
+            return None
+
+        timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
         if len(results) == 1:
             res = results[0]
             audit_info = {
-                "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "timestamp": timestamp,
                 "software_version": self._software_version,
                 "original_file": res.filename,
                 "censored_file": res.censored_path
             }
-            redactions = res.redactions
+            redactions = [redaction.to_dict() for redaction in res.redactions]
         else:
             audit_info = {
-                "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "timestamp": timestamp,
                 "software_version": self._software_version,
                 "original_file": [res.filename for res in results],
                 "censored_file": [res.censored_path for res in results]
             }
-            redactions = [redaction.to_dict() for res in results for redaction in res.redactions]
+            redactions = [
+                [redaction.to_dict() for redaction in res.redactions]
+                for res in results
+            ]
 
         return {
             "audit_info": audit_info,
@@ -112,20 +126,20 @@ class ComplianceManager:
                     end_sec = end_sec,
                     entity_type = entity_type,
                 )
+            elif (
+                current_redaction.entity_type == entity_type 
+                and start_sec - current_redaction.end_sec < gap_threshold
+            ):
+                current_redaction.end_sec = end_sec
             else:
-                if current_redaction.entity_type == entity_type and (
-                    start_sec - current_redaction.end_sec < gap_threshold
-                ):
-                    current_redaction.end_sec = end_sec
-                else:
-                    merged_redactions.append(current_redaction)
-                    current_redaction = RedactionSegment(
-                        start_sec = start_sec,
-                        end_sec = end_sec,
-                        entity_type = entity_type,
-                    )
-
-            if current_redaction:
                 merged_redactions.append(current_redaction)
+                current_redaction = RedactionSegment(
+                    start_sec = start_sec,
+                    end_sec = end_sec,
+                    entity_type = entity_type,
+                )
+
+        if current_redaction is not None:
+            merged_redactions.append(current_redaction)
 
         return merged_redactions
