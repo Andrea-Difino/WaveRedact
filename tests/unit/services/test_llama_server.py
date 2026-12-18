@@ -61,10 +61,10 @@ class TestLlamaServerService:
 
         service = LlamaServerService("fake_model.gguf")
 
-        mock_makedirs.assert_called_once_with(service.destination_folder, exist_ok=True)
+        mock_makedirs.assert_called_once_with(service._destination_folder, exist_ok=True)
 
         assert mock_get.call_count == 2 
-        mock_file_open.assert_called_once_with(os.path.join(service.destination_folder, "llama_exe.zip"), 'wb')
+        mock_file_open.assert_called_once_with(os.path.join(service._destination_folder, "llama_exe.zip"), 'wb')
         mock_zip.assert_called_once()
         mock_remove.assert_called_once()
         assert service.exe_path == os.path.join("/fake/path", "llama-server.exe")
@@ -110,17 +110,17 @@ class TestLlamaServerService:
         service = LlamaServerService("fake_model.gguf")
 
         mock_process = MagicMock()
-        service.process = mock_process
+        service._process = mock_process
 
         service.stop_server()
 
         mock_process.terminate.assert_called_once()
         mock_process.wait.assert_called_once()
-        assert service.process is None
+        assert service._process is None
 
     @patch(f"{MODULE_PATH}.LlamaServerService._find_executable", return_value="/fake/exe")
     def test_stop_server_no_process(self, mock_find_exe, mock_atexit):
         service = LlamaServerService("fake_model.gguf")
-        service.process = None
+        service._process = None
 
         service.stop_server()

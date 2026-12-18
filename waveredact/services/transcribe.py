@@ -41,7 +41,7 @@ class TranscribeService:
     Handle transcription of audio files using WhisperModel.
 
     Attributes:
-        model           - WhisperModel instance
+        model (WhisperModel): WhisperModel instance
     """
 
     def __init__(self, model: WhisperModel):
@@ -91,6 +91,12 @@ class TranscribeService:
     def transcribe_batch(self, audio_paths: Iterable[Path]) -> Iterator[FileData]:
         """
         Lazily transcribe multiple audio files one by one.
+
+        Params:
+            audio_paths (Iterable[Path]) : iterable with all the audio paths involved
+
+        Returns:
+            iterator (Iterator[FileData]): iterator over the files data
         """
         for path in audio_paths:
             yield self.transcribe_audio(path)
