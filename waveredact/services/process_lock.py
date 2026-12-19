@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
-from typing import BinaryIO, Self
+from typing import Self
 
 if os.name == "nt":
     import msvcrt
@@ -24,9 +24,14 @@ _LOCK_CONTENTION_ERRNOS = frozenset({
 class InterProcessQueueLock:
     """
     Cross-platform context manager to serialize access to GPU/VRAM between mutliple application instances started simultaneously
+
+    Attributes:
+        lock_path (Path) : path of the process lock file
+        pool_interval (float) : default value 0.5 . Waiting time between each lock try
+        on_wait (Callable[[], None] | None) : callback to show the user the queue message
     """
 
-    def __init__(self, lock_path: Path, on_wait: Callable[[], None] | None = None, poll_interval: float = 0.5, ):
+    def __init__(self, lock_path: Path, on_wait: Callable[[], None] | None = None, poll_interval: float = 0.5):
         self.lock_path = lock_path
         self.poll_interval = poll_interval
         self.on_wait = on_wait
