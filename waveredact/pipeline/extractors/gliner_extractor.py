@@ -1,4 +1,9 @@
-from gliner2 import GLiNER2
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gliner2 import GLiNER2
 
 from .base_extractor import BaseExtractor
 

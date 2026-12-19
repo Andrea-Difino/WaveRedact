@@ -3,29 +3,22 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from waveredact.core.gpu_setup import GPUEnvironmentManager
     from waveredact.models.gguf import GGUFModel
+    from waveredact.pipeline.privacy_pipeline import DataPrivacyPipeline
+    from waveredact.services.llama_server import LlamaServerService
 
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from waveredact.audio.audio_censor import AudioCensor, AudioMaskTypes
 from waveredact.audio.audio_manager import IOAudioManager
 from waveredact.config.level import LevelSetter
-from waveredact.core.gpu_setup import GPUEnvironmentManager
 from waveredact.core.memory_manager import MemoryManager
-from waveredact.factories.gliner_factory import GlinerFactory
-from waveredact.factories.llm_factory import LLMFactory
-from waveredact.factories.whisper_factory import WhisperFactory
 from waveredact.pipeline.chunk import Chunker
-from waveredact.pipeline.extractors.gliner_extractor import GlinerExtractor
-from waveredact.pipeline.extractors.regex_extractor import RegexExtractor
 from waveredact.pipeline.mapper import ChunkMapper
-from waveredact.pipeline.orchestrator import Orchestrator
-from waveredact.pipeline.privacy_pipeline import DataPrivacyPipeline
 from waveredact.services.compliance import ComplianceManager, RedactResult
-from waveredact.services.llama_server import LlamaServerService
 from waveredact.services.process_lock import InterProcessQueueLock
 from waveredact.services.transcribe import FileData, TranscribeService
 from waveredact.utils.console import console
@@ -94,7 +87,9 @@ class WaveRedactApplication:
             on_wait = lambda: console.print(
                 "[yellow]Another WaveRedact instance is currently using the GPU. Waiting in queue...[/yellow]\n"
             )
-        ):
+        ):  
+            from waveredact.core.gpu_setup import GPUEnvironmentManager
+
             gpu_setup = GPUEnvironmentManager()
             gpu_setup.ensure_gpu_ready()
 
@@ -130,6 +125,8 @@ class WaveRedactApplication:
                     server.stop_server()
 
     def _run_transcription_phase(self, gpu_setup: GPUEnvironmentManager, audios_paths: list[Path]) -> list[FileData]:
+        from waveredact.factories.whisper_factory import WhisperFactory
+        
         whisper_factory = WhisperFactory(gpu_setup)
         whisper_model = whisper_factory.build()
 
@@ -152,6 +149,8 @@ class WaveRedactApplication:
         model, server = None, None
 
         if self.config.use_llm:
+            from waveredact.factories.llm_factory import LLMFactory
+            from waveredact.services.llama_server import LlamaServerService
     
             llm_factory = LLMFactory(self._memory_manager, self._levels_setter, self.SERVER_PORT)
             model, model_name = llm_factory.build()
@@ -173,6 +172,11 @@ class WaveRedactApplication:
         return model, server
 
     def _build_privacy_pipeline(self, llm_model: GGUFModel | None) -> DataPrivacyPipeline:
+        from waveredact.factories.gliner_factory import GlinerFactory
+        from waveredact.pipeline.extractors.gliner_extractor import GlinerExtractor
+        from waveredact.pipeline.extractors.regex_extractor import RegexExtractor
+        from waveredact.pipeline.privacy_pipeline import DataPrivacyPipeline
+
         gliner_factory = GlinerFactory(target_labels=self._levels_setter.target_labels)
         gliner_model = gliner_factory.build()
         
@@ -197,6 +201,9 @@ class WaveRedactApplication:
         use_llm: bool,
     ) -> RedactResult:
         """Collante tra Chunker, Orchestrator, AudioCensor e ComplianceManager."""
+        from waveredact.audio.audio_censor import AudioCensor, AudioMaskTypes
+        from waveredact.pipeline.orchestrator import Orchestrator
+
         index_word, index_interval = file_data.to_word_and_interval_maps()
         
         chunks = self._chunker.chunk_text(index_word)

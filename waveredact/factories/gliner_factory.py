@@ -1,11 +1,16 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gliner2 import GLiNER2
+
 import json
 import logging
 import os
-import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from gliner2 import GLiNER2
 from huggingface_hub import snapshot_download
 
 from waveredact.utils.path_utils import get_app_data_dir
@@ -13,8 +18,6 @@ from waveredact.utils.path_utils import get_app_data_dir
 from .factory import Factory
 
 logger = logging.getLogger(__name__)
-FORMAT = "%(asctime)s %(message)s"
-logging.basicConfig(datefmt=FORMAT, level=logging.WARNING, force=True)
 
 class GlinerFactory(Factory):
     """
@@ -50,16 +53,18 @@ class GlinerFactory(Factory):
         Return:
             GLiNER2 object ready for inference
         """
-        if not (os.path.exists(self.cache_dir) and os.listdir(self.cache_dir)):
+        cache_path = Path(self.cache_dir)
+
+        if not (cache_path.exists() and any(cache_path.iterdir())):
             print(f"\n🌐 Model not found locally. Downloading '{self.model_id}'... (Could take some minutes)")
-            os.makedirs(self.cache_dir, exist_ok=True)
+            cache_path.mkdir(parents=True, exist_ok=True)
             
             snapshot_download(repo_id=self.model_id, local_dir=self.cache_dir)
             print(f"\n✅ Model downloaded successfully and saved in '{self.cache_dir}'!")
         else:
             logger.info(f"\n📦 Found model '{self.cache_dir}'. Offline loading...")
 
-        tok_config_path = Path(self.cache_dir) / "tokenizer_config.json"
+        tok_config_path = cache_path / "tokenizer_config.json"
         if tok_config_path.exists():
             try:
                 with open(tok_config_path, "r", encoding="utf-8") as f:
@@ -71,8 +76,9 @@ class GlinerFactory(Factory):
                     with open(tok_config_path, "w", encoding="utf-8") as fw:
                         json.dump(config, fw, indent=2)
             except Exception as e:
-                logger.warning(f"Impossible to correct the tokenizer config: {e}")
-                sys.exit(1)
+                raise Exception(f"Impossible to correct the tokenizer config: {e}")
+
+        from gliner2 import GLiNER2
 
         with open(os.devnull, 'w', encoding="utf-8") as devnull, redirect_stdout(devnull):
             model = GLiNER2.from_pretrained(self.cache_dir, local_files_only=True)
