@@ -189,7 +189,7 @@ class WaveRedactApplication:
 
         return  DataPrivacyPipeline(
             simple_extractors=[regex_extractor, gliner_extractor],
-            llm_extractor=llm_model,
+            llm_extractors=[llm_model] if llm_model else [],
         )
 
     def _redact_single_audio(

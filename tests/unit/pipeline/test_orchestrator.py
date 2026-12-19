@@ -38,7 +38,7 @@ class TestOrchestrator:
 
         return privacy_module.DataPrivacyPipeline(
             simple_extractors=[FakeExtractor()],
-            llm_extractor=llm_extractor,
+            llm_extractors=[llm_extractor] if llm_extractor else [],
         )
 
     def test_run_audio_chunks_returns_ordered_indices_without_llm(self, monkeypatch: pytest.MonkeyPatch):

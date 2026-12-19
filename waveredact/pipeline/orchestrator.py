@@ -8,19 +8,18 @@ from waveredact.pipeline.privacy_pipeline import DataPrivacyPipeline
 from waveredact.utils.console import console
 
 logger = logging.getLogger(__name__)
-FORMAT = "%(asctime)s %(message)s"
-
 
 class Orchestrator:
     """
     Use the DataPrivacyPipeline class to orchestrate all the programm. Handle the user_interaction and return the ids of the sensitive words.
 
     Attributes:
-        index_word_pair     - Dict used to map each index to the corrisponding word
-        mappers             - List of ChunkMapper. Every mapper contain important informations about each chunk
-        data_pipeline       - Use the extractors to extract the sensitive ids from the sentences
-        use_llm             - Parameter passed by command line used to activate or not the LLM step
-        interactive_mode    - Parameter passed by command line used to activate or not the human interaction
+        index_word_pair  (dict[int, str]) : Dict used to map each index to the corrisponding word
+        mappers (list[ChunkMapper]) : List of ChunkMapper. Every mapper contain important informations about each chunk
+        data_pipeline (DataPrivacyPipeline) : Use the extractors to extract the sensitive ids from the sentences
+        use_llm  (bool) : Parameter passed by command line used to activate or not the LLM step. Default is False
+        interactive_mode  (bool) : Parameter passed by command line used to activate or not the human interaction. Default is False
+        approval_callback (Callable[[list[str]], bool] | None) : Callback to ask the user approval that takes in input the censored words found
     """
 
     def __init__(
@@ -44,7 +43,7 @@ class Orchestrator:
         """
         Use Regex and GLiNER to censor data for each chunk of the audios
 
-        Return:
+        Returns:
             dict mapping indices to their entity types
         """
         full_idx_labels: dict[int, str] = {}
@@ -65,8 +64,6 @@ class Orchestrator:
             words_found.extend([self.iw_pair[idx] for idx in sorted(res_labels.keys())])
             full_idx_labels.update(res_labels)
             full_locked_idx.update(locked_res)
-
-        ordered_idx = sorted(full_idx_labels.keys())
 
         if self.interactive_mode:
             if self.approval_callback:
@@ -101,11 +98,11 @@ class Orchestrator:
         Use LLM to check the answers given by the GLiNER model and find missed sensitive words
 
         Params:
-            chunk_ambiguous_list    - list of the indices for each chunk that had a confidence score lower than 0.99 in the GLiNER step
-            locked_idx              - set of the indices that must be censored because had a nearly 1.0 confidence score
-            initial_labels          - initial dict mapping indices to their entity types found by simple extractors
+            chunk_ambiguous_list  (list[list[int]]) : list of the indices for each chunk that had a confidence score lower than 0.99 in the GLiNER step
+            locked_idx    (set[int]) : set of the indices that must be censored because had a nearly 1.0 confidence score
+            initial_labels   (dict[int, str]) : initial dict mapping indices to their entity types found by simple extractors
 
-        Return:
+        Returns:
             dict of the final sensitive indices mapped to their entity types
         """
         checked_idx_labels: dict[int, str] = {}
