@@ -16,8 +16,6 @@ env_path = project_root / ".env"
 load_dotenv(dotenv_path=env_path)
 
 logger = logging.getLogger(__name__)
-FORMAT = '%(asctime)s %(message)s'
-logging.basicConfig(datefmt=FORMAT, level=logging.ERROR, force=True)
 
 class GGUFModel(Model):
     """
@@ -34,7 +32,6 @@ class GGUFModel(Model):
         client          - OpenAI API client instance connected to the local server
     """
     def __init__(self, gguf_file_name: str, repo_id: str, labels: list[str], server_port: int = 8080):
-        project_root = get_project_root()
         self.model_dir = str(get_app_data_dir() / "files" / "gguf_models")
         
         self.file_gguf = gguf_file_name
@@ -42,7 +39,7 @@ class GGUFModel(Model):
         self.repo_id = repo_id
         self.target_labels = labels
 
-        prompts_path = project_root / "prompts.yaml"
+        prompts_path = get_project_root() / "prompts.yaml"
         with open(prompts_path, "r") as f:
             prompts = yaml.safe_load(f)
 
@@ -57,7 +54,7 @@ class GGUFModel(Model):
     
     @property
     def labels(self) -> list[str]:
-        return self.target_labels if self.target_labels else []
+        return self.target_labels
 
     def _check_existance(self) -> None:
         if not os.path.exists(self.path):
