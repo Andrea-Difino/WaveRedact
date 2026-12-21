@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import tqdm
+
 from waveredact.audio.audio_manager import IOAudioManager
 from waveredact.config.level import LevelSetter
 from waveredact.core.memory_manager import MemoryManager
@@ -64,6 +66,8 @@ class WaveRedactApplication:
             custom_label_file=self.config.custom_labels,
         )
 
+        self._progress_bar = None
+
         self.SERVER_PORT = config.server_port
 
     def run(self) -> None:
@@ -101,6 +105,13 @@ class WaveRedactApplication:
 
                 compliance_manager = ComplianceManager()
 
+                if self.config.auto:
+                    self._progress_bar = tqdm.tqdm(
+                        desc="Removing sensitive informations from audios",
+                        total=len(audios),
+                        leave=False,       
+                    )
+                
                 results: list[RedactResult] = [
                     self._redact_single_audio(
                         file_data=file_data,
@@ -115,6 +126,7 @@ class WaveRedactApplication:
                 if results:
                     first_censored_dir = Path(results[0].censored_path).parent
                     compliance_manager.save_report(results, str(first_censored_dir))
+                    print(f"\n📄 Compliance report saved at {first_censored_dir}")
 
             except (FileNotFoundError, ValueError) as e:
                 console.print(f"[bold red]❌ Configuration Error:[/bold red] {e}")
@@ -136,7 +148,7 @@ class WaveRedactApplication:
 
         for filedata in transcribe_serv.transcribe_batch(audios_paths):
             console.print(f"[success]Processed audio {filedata.file_path}[/success]")
-            console.print(f"Complete sentence: [info]{filedata.full_text}[/info]\n")
+            console.print(f"{filedata.full_text}\n")
             file_data.append(filedata)
 
         del whisper_model
@@ -203,6 +215,8 @@ class WaveRedactApplication:
         """Collante tra Chunker, Orchestrator, AudioCensor e ComplianceManager."""
         from waveredact.audio.audio_censor import AudioCensor, AudioMaskTypes
         from waveredact.pipeline.orchestrator import Orchestrator
+        if not self.config.auto:
+            console.print(f"[success]\nAnalyzing audio {file_data.file_path}...[/success]")
 
         index_word, index_interval = file_data.to_word_and_interval_maps()
         
@@ -235,6 +249,9 @@ class WaveRedactApplication:
         path = audio_manager.save_censored(audio, input_path, output_path)
         
         merged_redactions = compliance_manager.merge_redactions(full_idx, index_interval, full_idx_labels)
+
+        if self._progress_bar:
+            self._progress_bar.update(1)
         
         return RedactResult(
             filename=file_data.file_path.name,

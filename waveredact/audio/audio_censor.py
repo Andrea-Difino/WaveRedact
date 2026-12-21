@@ -71,8 +71,6 @@ class AudioCensor:
         Returns:
             str: Path to the saved censored audio file
         """
-
-        console.print(f"🎵 [info]Loading audio for censor: {input_path}[/info]")
         try:
             audio = AudioSegment.from_file(input_path)
             audio = audio.set_sample_width(2)

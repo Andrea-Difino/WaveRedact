@@ -28,12 +28,13 @@ def ask_user_approval(sensitive_words: list[str]) -> bool:
     """
     Callback function used for human approval in interactive_mode.
     """ 
-    console.print("\n[warning]These are the sensitive words found:[/warning]")
+    console.print("\n[warning]These are the sensitive words found without LLM:[/warning]")
     print(sensitive_words)
     return questionary.confirm(
-        "Are they all correct?",
+        "Are they all correct? (If NO a LLM will be used)",
         default=True,
-        qmark=""
+        qmark="",
+        auto_enter=False
     ).ask()
 
 @click.command()

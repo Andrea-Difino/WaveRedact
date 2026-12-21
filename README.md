@@ -167,10 +167,10 @@ waveredact --file path/to/audio.mp3 --use-llm
 3. Retrieve the result from the newly created `censored/` folder next to your original file.
 
 ## Expected output
-When processing finishes, the CLI prints the path of the generated file. You will usually see a message like:
+When processing finishes, the CLI prints the path of the generated compliance file. You will usually see a message like:
 
 ```plaintext
-✅ File saved: path/to/your/audio/censored/file_name_censored.mp3
+📄 Compliance report saved at: path/to/your/audio/censored/compliance_YYYYMMDD.json
 ```
 
 *Note: Heavy machine learning models (GLiNER, LLMs) are downloaded automatically on first run and stored in a persistent application data folder (`~/.waveredact` on Unix or `%APPDATA%\WaveRedact` on Windows).*

@@ -1,8 +1,6 @@
 import logging
 from collections.abc import Callable
 
-import rich.progress
-
 from waveredact.pipeline.mapper import ChunkMapper
 from waveredact.pipeline.privacy_pipeline import DataPrivacyPipeline
 from waveredact.utils.console import console
@@ -54,7 +52,7 @@ class Orchestrator:
         n_chunks = len(self.mappers)
         words_found: list[str] = []
 
-        for i in rich.progress.track(range(n_chunks), description="Extracting sensitive data...", console=console):
+        for i in range(n_chunks):
 
             res_labels, locked_res = self.data_pipeline.extract_sensitive_data(self.mappers[i])
 
@@ -79,16 +77,14 @@ class Orchestrator:
                         chunk_ambiguous_list, full_locked_idx, full_idx_labels
                     )
                 else:
-                    console.print("[warning]⚠️-You answered 'N', but no LLM is configured to refine the search.[/warning]")
+                    console.print("[warning]\n⚠️-You answered 'N', but no LLM is configured to refine the search.[/warning]")
                     console.print("[info]💡 Hint: Restart the pipeline adding the '--use-llm' flag for better precision.[/info]")
                     console.print("[warning]Proceeding with the current redaction list to ensure data safety.\n[/warning]")
                     return full_idx_labels
         else:
             if self.use_llm and self.data_pipeline.llm_extractors:
-                console.print("[info]Automatic mode: Executing LLM to maximize security...[/info]")
                 return self.run_llm_extraction(chunk_ambiguous_list, full_locked_idx, full_idx_labels)
             else:
-                console.print("[info]Fast mode: LLM bypassed.\n[/info]")
                 return full_idx_labels
 
     def run_llm_extraction(
@@ -108,7 +104,7 @@ class Orchestrator:
         checked_idx_labels: dict[int, str] = {}
         n_chunks = len(self.mappers)
 
-        for i in rich.progress.track(range(n_chunks), description="Running LLM analysis...", console=console):
+        for i in range(n_chunks):
             chunk_ambiguous = chunk_ambiguous_list[i]
 
             res_labels = self.data_pipeline.extract_sensitive_with_llm(

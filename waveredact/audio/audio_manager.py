@@ -102,6 +102,5 @@ class IOAudioManager:
                 fallback_path = f"{base_name}.wav"
                 audio.export(fallback_path, format="wav")
                 output_path = fallback_path
-        
-        console.print(f"[success]✅ File saved: {output_path}[/success]\n")
+
         return output_path

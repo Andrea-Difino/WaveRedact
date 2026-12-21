@@ -85,7 +85,7 @@ class GGUFModel(Model):
             try:
                 return json.loads(json_match.group(0))
             except json.JSONDecodeError as e:
-                logger.warning(f"\nFailed to parse cleaned JSON: {e}")
+                #logger.warning(f"\nFailed to parse cleaned JSON: {e}")
 
                 fallback_data = {"word_analysis": []}
                 
@@ -103,7 +103,7 @@ class GGUFModel(Model):
                         })
                 
                 if fallback_data["word_analysis"]:
-                    logger.warning(f"Recovered {len(fallback_data['word_analysis'])} items using Regex Fallback!")
+                    #logger.warning(f"Recovered {len(fallback_data['word_analysis'])} items using Regex Fallback!")
                     return fallback_data
                     
                 return None

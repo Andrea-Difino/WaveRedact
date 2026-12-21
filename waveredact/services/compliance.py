@@ -53,8 +53,6 @@ class ComplianceManager:
         with open(report_path, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2)
 
-        print(f"📄 Compliance report saved at {report_path}")
-
     def generate_report(self, results: list[RedactResult]) -> dict | None:
         """
         Generate a compliance JSON report.
