@@ -49,8 +49,8 @@ class LevelSetter:
     Handle the selection and configuration of the privacy level.
 
     Attributes:
-        level           - Selected Levels enum
-        target_labels   - List of labels associated with the selected level
+        level   (Enum) : Selected Levels enum
+        target_labels (list[str]) : List of labels associated with the selected level
     """
     def __init__(self, interactive: bool, level_name: str = "", custom_label_file: str | None = None):
         if custom_label_file:
@@ -76,7 +76,7 @@ class LevelSetter:
         """
         Interactively ask the user to select a privacy level.
 
-        Return:
+        Returns:
             Selected Levels enum
         """
         choices = [

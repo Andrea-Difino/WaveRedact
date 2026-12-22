@@ -166,7 +166,7 @@ class WaveRedactApplication:
     
             llm_factory = LLMFactory(self._memory_manager, self._levels_setter, self.SERVER_PORT)
             model, model_name = llm_factory.build()
-    
+
             try:
                 server = LlamaServerService(
                     model_name,

@@ -22,20 +22,16 @@ class GGUFModel(Model):
     Implementation of the Model interface for GGUF-based local LLMs.
 
     Attributes:
-        model_dir       - Path to the directory where the model is stored
-        file_gguf       - Filename of the GGUF model
-        path            - Complete path to the model file
-        repo_id         - HuggingFace repository ID for the model
-        target_labels   - List of sensitive labels to extract
-        sys_prompt      - System prompt for the LLM
-        user_prompt     - User prompt template for the LLM
-        client          - OpenAI API client instance connected to the local server
+        gguf_file_name (str) : Filename of the GGUF model
+        repo_id   (str) : HuggingFace repository ID for the model
+        labels (list[str]) : List of sensitive labels to extract
+        server_port  (int) : OpenAI API client instance connected to the local server. Default value 8080
     """
     def __init__(self, gguf_file_name: str, repo_id: str, labels: list[str], server_port: int = 8080):
-        self.model_dir = str(get_app_data_dir() / "files" / "gguf_models")
+        self._model_dir = str(get_app_data_dir() / "files" / "gguf_models")
         
-        self.file_gguf = gguf_file_name
-        self.path = f"{self.model_dir}/{self.file_gguf}"
+        self.gguf_file_name = gguf_file_name
+        self._path = f"{self._model_dir}/{self.gguf_file_name}"
         self.repo_id = repo_id
         self.target_labels = labels
 
@@ -43,12 +39,13 @@ class GGUFModel(Model):
         with open(prompts_path, "r") as f:
             prompts = yaml.safe_load(f)
 
-        self.sys_prompt = prompts["maker"]["default"]["system_prompt"]
-        self.user_prompt = prompts["maker"]["default"]["user_prompt"]
+        self._sys_prompt = prompts["default"]["system_prompt"]
+        self._user_prompt = prompts["default"]["user_prompt"]
         self._check_existance()
 
-        self.client = OpenAI(
-            base_url=f"http://localhost:{server_port}/v1", 
+        self.server_port = server_port
+        self._client = OpenAI(
+            base_url=f"http://localhost:{self.server_port}/v1", 
             api_key="local"
         )
     
@@ -56,19 +53,21 @@ class GGUFModel(Model):
     def labels(self) -> list[str]:
         return self.target_labels
 
+    @property
+    def client(self) -> OpenAI:
+        return self._client
+
     def _check_existance(self) -> None:
-        if not os.path.exists(self.path):
+        if not os.path.exists(self._path):
             print("Model not found. Download... (it could take some minutes)...")
 
             _ = hf_hub_download(
                 repo_id=self.repo_id,
-                filename=self.file_gguf,  
-                local_dir=self.model_dir,  
+                filename=self.gguf_file_name,  
+                local_dir=self._model_dir,  
                 token=os.environ.get("HF_TOKEN")             
             )
             print("Download completed!")
-        else:
-            print("Model already downloaded")
 
     def _parse_llm_response(self, text_response: str) -> dict | None:
         """
@@ -84,7 +83,7 @@ class GGUFModel(Model):
         if json_match:
             try:
                 return json.loads(json_match.group(0))
-            except json.JSONDecodeError as e:
+            except json.JSONDecodeError:
                 #logger.warning(f"\nFailed to parse cleaned JSON: {e}")
 
                 fallback_data = {"word_analysis": []}
@@ -141,13 +140,13 @@ class GGUFModel(Model):
 
     def run_model(self, chunk: dict[int, str], ambiguous_idx: list[int] | None) -> dict[int, str]:
         couple_str = "".join([f"[{k}] \"{v.replace(chr(10), ' ').replace(chr(13), '')}\"\n" for k, v in chunk.items()])
-        user_prompt = self.user_prompt.format(labels=self.labels, ambiguous=ambiguous_idx, idx_couples=couple_str)
+        user_prompt = self._user_prompt.format(labels=self.labels, ambiguous=ambiguous_idx, idx_couples=couple_str)
 
         try:
             response = self.client.chat.completions.create(
                 model="local-model",
                 messages=[
-                    {"role": "system", "content": self.sys_prompt},
+                    {"role": "system", "content": self._sys_prompt},
                     {"role": "user", "content": user_prompt}
                 ],
                 temperature=0.0,

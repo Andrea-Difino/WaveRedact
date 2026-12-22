@@ -9,11 +9,9 @@ from unittest.mock import MagicMock, mock_open
 import pytest
 
 PROMPTS = {
-    "maker": {
-        "default": {
-            "system_prompt": "system prompt",
-            "user_prompt": "labels={labels} ambiguous={ambiguous} idx={idx_couples}",
-        }
+    "default": {
+        "system_prompt": "system prompt",
+        "user_prompt": "labels={labels} ambiguous={ambiguous} idx={idx_couples}",
     }
 }
 
@@ -60,9 +58,9 @@ class TestGGUFModel:
 
         model = module.GGUFModel("model.gguf", "repo/name", [""], server_port=9090)
 
-        assert model.path == f"{tmp_path / 'files' / 'gguf_models'}/model.gguf"
-        assert model.sys_prompt == "system prompt"
-        assert model.user_prompt.startswith("labels=")
+        assert model._path == f"{tmp_path / 'files' / 'gguf_models'}/model.gguf"
+        assert model._sys_prompt == "system prompt"
+        assert model._user_prompt.startswith("labels=")
         download_mock.assert_not_called()
         module.OpenAI.assert_called_once_with(base_url="http://localhost:9090/v1", api_key="local")
         assert model.client == mock_client
