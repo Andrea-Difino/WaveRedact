@@ -1,6 +1,7 @@
 import logging
 import os
 from pathlib import Path
+from typing import ClassVar
 
 from waveredact.utils.console import console
 
@@ -11,15 +12,13 @@ class IOAudioManager:
     Manage input and output of audio files from the specified directory.
 
     Attributes:
-        SUPPORTED_EXTENSIONS - Set of supported audio file formats
-        path                 - Absolute path to the audio directory
-        is_file              - Boolean value to check if is file or not
+        SUPPORTED_EXTENSIONS (set) : Set of supported audio file formats
+        path  (str) : Absolute path to the audio directory
+        is_file (bool) : Boolean value to check if is file or not
     """
-    
+    SUPPORTED_EXTENSIONS: ClassVar[set] = {'.mp3', '.wav', '.flac', '.m4a', '.ogg'}
 
     def __init__(self, input_path: str = "audio", is_file: bool = False):
-        self.SUPPORTED_EXTENSIONS = {'.mp3', '.wav', '.flac', '.m4a', '.ogg'}
-
         path_obj = Path(input_path)
         if not path_obj.is_absolute():
             path_obj = Path.cwd() / input_path
@@ -38,15 +37,21 @@ class IOAudioManager:
         Return:
             List of Path objects for the found audio files
         """
-        audio_files = []
         path_obj = Path(self.path)
+        files_to_check = []
         
         if self.is_file:
             files_to_check = [path_obj] if path_obj.exists() else []
         else:
             files_to_check = path_obj.glob("*") if path_obj.exists() else []
-            
-        for file_path in files_to_check:
+            files_to_check = [file for file in files_to_check]
+
+        return self._file_extension_check(files_to_check)
+
+    def _file_extension_check(self, files_paths: list[Path]) -> list[Path]:
+        checked_paths: list[Path] = []
+
+        for file_path in files_paths:
 
             if not file_path.is_file():
                 continue
@@ -57,18 +62,18 @@ class IOAudioManager:
                 console.print(f"[warning]⚠️ File ignored (Format not supported): {file_path.name}[/warning]")
                 continue
             
-            audio_files.append(file_path)
+            checked_paths.append(file_path)
 
-        return audio_files
+        return checked_paths
 
     def save_censored(self, audio, input_path: str, output_dir: str) -> str:
         """
         Export the censored audio segment to a file.
 
         Params:
-            audio       - Processed AudioSegment object
-            input_path  - Original input file path
-            output_dir  - Directory where the file should be saved
+            audio       : Processed AudioSegment object
+            input_path (str) : Original input file path
+            output_dir (str) : Directory where the file should be saved
 
         Return:
             Path to the saved file
@@ -96,6 +101,5 @@ class IOAudioManager:
                 fallback_path = f"{base_name}.wav"
                 audio.export(fallback_path, format="wav")
                 output_path = fallback_path
-        
-        console.print(f"[success]✅ File saved: {output_path}[/success]\n")
+
         return output_path

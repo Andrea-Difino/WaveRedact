@@ -9,17 +9,17 @@ class DataPrivacyPipeline:
     Class that handle the sensitive data extractors and call them
 
     Attributes:
-        simple_extractors    - list of BaseExtractor. BaseExtractor classes don't use llm to work
-        llm_extractors       - list of Model. Model classes are LLM
+        simple_extractors  (list[BaseExtractor]) : list of BaseExtractor. BaseExtractor classes don't use llm to work
+        llm_extractors  (list[Model]) : list of models to use
     """
 
     def __init__(
         self,
         simple_extractors: list[BaseExtractor],
-        llm_extractor: Model | None = None,
+        llm_extractors: list[Model] | None = None,
     ):
         self.simple_extractors: list[BaseExtractor] = simple_extractors
-        self.llm_extractors: list[Model] = [llm_extractor] if llm_extractor else []
+        self.llm_extractors: list[Model] = llm_extractors or []
 
     def extract_sensitive_data(
         self, mapper: ChunkMapper, lock_threshold: float = 0.75
@@ -28,8 +28,8 @@ class DataPrivacyPipeline:
         Call sequentially extractors inside simple_extractor and lock the idx of the sensitive data with a confidence higher than 0.95
 
         Params:
-            mapper          - ChunkMapper that preserves all the information and word-idx correspondence of a chunk
-            lock_threshold  - Threshold used to lock idx that must be redacted
+            mapper (ChunkMapper) : ChunkMapper that preserves all the information and word-idx correspondence of a chunk
+            lock_threshold (float) : Threshold used to lock idx that must be redacted. Default value 0.75
 
         Returns:
             tuple with dict of total idxs mapped to labels and set of locked idxs
@@ -58,10 +58,10 @@ class DataPrivacyPipeline:
         Use LLM extractors to find sensitive data in the ambiguous indices.
 
         Params:
-            mapper          - ChunkMapper containing chunk information
-            ambiguous_idx   - list of indices that are ambiguous
+            mapper  (ChunkMapper) : ChunkMapper containing chunk information
+            ambiguous_idx (list[int]) : list of indices that are ambiguous
 
-        Return:
+        Returns:
             dict mapping integers representing the final sensitive indices to their labels
         """
 

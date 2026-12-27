@@ -5,8 +5,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from waveredact.pipeline.mapper import ChunkMapper
 from waveredact.pipeline.extractors.regex_extractor import RegexExtractor
+from waveredact.pipeline.mapper import ChunkMapper
 
 
 class FakeGlinerExtractor:
@@ -38,7 +38,7 @@ class TestPrivacyPipeline:
 
         pipeline = module.DataPrivacyPipeline(
             simple_extractors=[RegexExtractor(["email", "iban", "postal_code"]), FakeSimpleExtractor()],
-            llm_extractor=None,
+            llm_extractors=None,
         )
 
         mapper = ChunkMapper({0: "name ", 1: "foo@example.com ", 2: "12345"})
@@ -55,7 +55,7 @@ class TestPrivacyPipeline:
 
         pipeline = module.DataPrivacyPipeline(
             simple_extractors=[MagicMock()],
-            llm_extractor=llm_model,
+            llm_extractors=[llm_model],
         )
 
         mapper = ChunkMapper({0: "alpha", 1: "beta"})
@@ -67,7 +67,7 @@ class TestPrivacyPipeline:
     def test_extract_sensitive_with_llm_returns_empty_without_llm(self, monkeypatch: pytest.MonkeyPatch):
         module = _import_privacy_pipeline(monkeypatch)
 
-        pipeline = module.DataPrivacyPipeline(simple_extractors=[MagicMock()], llm_extractor=None)
+        pipeline = module.DataPrivacyPipeline(simple_extractors=[MagicMock()], llm_extractors=None)
 
         mapper = ChunkMapper({0: "alpha", 1: "beta"})
         result = pipeline.extract_sensitive_with_llm(mapper, [1])

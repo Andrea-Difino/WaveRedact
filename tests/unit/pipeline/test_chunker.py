@@ -1,4 +1,5 @@
 import pytest
+
 from waveredact.pipeline.chunk import Chunker
 
 
@@ -17,7 +18,7 @@ class TestChunker:
         return {0:" My", 1:" Name", 2: " is", 3: " Mario", 4: " Rossi", 5 : " and" , 6 : " I" , 7: " live" , 8 : " in", 9: "Ushwaganda", 10: " with" , 11 : " my", 12 : " family"}
     
     def test_wrong_init(self):
-        with pytest.raises(ValueError, match="overlap must be lower than batch_size"):
+        with pytest.raises(ValueError, match="overlap must be non-negative and lower than batch_size"):
             Chunker(20, 10)
 
     

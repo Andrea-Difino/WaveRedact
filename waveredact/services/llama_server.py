@@ -4,6 +4,7 @@ import math
 import multiprocessing
 import os
 import platform
+import socket
 import stat
 import subprocess
 import tarfile
@@ -15,8 +16,6 @@ import requests
 from waveredact.utils.console import console
 from waveredact.utils.path_utils import get_app_data_dir
 
-FORMAT = '%(asctime)s %(message)s'
-logging.basicConfig(datefmt=FORMAT,level=logging.WARNING, force=True)
 logger = logging.getLogger(__name__)
 
 class LlamaServerService:
@@ -24,33 +23,40 @@ class LlamaServerService:
     Manage the downloading and execution of the Llama model server.
 
     Attributes:
-        destination_folder  - Path where the server executable is saved
-        model_dir           - Path where the model is saved
-        file_gguf           - Model filename
-        path                - Full path to the model file
-        process             - Subprocess instance of the server
-        server_port         - Port for the server
-        device              - Device to run the server on (e.g. cpu, cuda)
-        exe_name            - Name of the server executable
-        download_url        - URL to download the server executable
-        exe_path            - Full path to the server executable
+        model_file_name  (str) : Model filename
+        server_port (int) : Port for the server
+        device (str) : Device to run the server on (e.g. cpu, cuda)
     """
 
     def __init__(self, model_file_name: str, server_port: int = 8080, device: str = "cpu"):
-        self.destination_folder = str(get_app_data_dir() / "files" / "server")
-        self.model_dir = str(get_app_data_dir() / "files" / "gguf_models")
+        self._destination_folder = get_app_data_dir() / "files" / "server"
+        self._model_dir = get_app_data_dir() / "files" / "gguf_models"
         
         self.file_gguf = model_file_name
-        self.path = os.path.join(self.model_dir, self.file_gguf)
+        self._path = os.path.join(self._model_dir, self.file_gguf)
 
-        self.process = None
-        self.server_port = server_port 
+        self._process = None
+        self.server_port = server_port
         self.device = device
 
-        self.exe_name, self.download_url = self._get_os_config()
+        self._exe_name, self._download_url = self._get_os_config()
 
         self._init_server()
         atexit.register(self.stop_server)
+
+    def _resolve_port(self, preferred_port: int) -> int:
+        """Use preferred_port if free, otherwise requests a free port to the SO"""
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if s.connect_ex(("127.0.0.1", preferred_port)) != 0:
+                return preferred_port
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            free_port = s.getsockname()[1]
+            console.print(
+                f"[warning]⚠️ Port {preferred_port} in use. Switching to free port {free_port}.[/warning]"
+            )
+        return free_port
 
     def _get_os_config(self) -> tuple[str, str]:
         """Use Github API to obtain the exe file and the URL for the last available release"""
@@ -95,10 +101,10 @@ class LlamaServerService:
             return "llama-server", f"{base_url}/llama-{latest_tag}-bin-ubuntu-x64.tar.gz"
 
     def _find_executable(self) -> str | None:
-        if os.path.exists(self.destination_folder):
-            for root, _, files in os.walk(self.destination_folder):
-                if self.exe_name in files:
-                    return os.path.join(root, self.exe_name)
+        if os.path.exists(self._destination_folder):
+            for root, _, files in os.walk(self._destination_folder):
+                if self._exe_name in files:
+                    return os.path.join(root, self._exe_name)
         return None
     
     def _make_executable(self, path: str) -> None:
@@ -112,16 +118,16 @@ class LlamaServerService:
         
         if self.exe_path:
             self._make_executable(self.exe_path)
-            return None
+            return
             
         console.print("[info]Downloading AI engine...[/info]")
-        os.makedirs(self.destination_folder, exist_ok=True)
+        os.makedirs(self._destination_folder, exist_ok=True)
 
-        is_zip = self.download_url.endswith('.zip')
+        is_zip = self._download_url.endswith('.zip')
         archive_name = "llama_exe.zip" if is_zip else "llama_exe.tar.gz"
-        archive_path = os.path.join(self.destination_folder, archive_name)
+        archive_path = os.path.join(self._destination_folder, archive_name)
         
-        response = requests.get(self.download_url, stream=True)
+        response = requests.get(self._download_url, stream=True)
         response.raise_for_status()
 
         with open(archive_path, 'wb') as f:
@@ -130,39 +136,30 @@ class LlamaServerService:
         console.print("[info]Extracting Llama engine...[/info]")
         if is_zip:
             with zipfile.ZipFile(archive_path, 'r') as zip_ref:
-                zip_ref.extractall(self.destination_folder)
+                zip_ref.extractall(self._destination_folder)
         else:
             with tarfile.open(archive_path, 'r:gz') as tar_ref:
-                tar_ref.extractall(self.destination_folder)
+                tar_ref.extractall(self._destination_folder)
 
         os.remove(archive_path)
         console.print("[success]✅ Llama engine downloaded![/success]")
 
         self.exe_path = self._find_executable()
         if not self.exe_path:
-            raise FileNotFoundError(f"Critical error: {self.exe_name} not found even after extraction.")
+            raise FileNotFoundError(f"Critical error: {self._exe_name} not found even after extraction.")
 
         self._make_executable(self.exe_path)
         
         console.print("[success]✅ Llama server ready to run![/success]")
 
-    def _is_port_in_use(self, port: int) -> bool:
-        import socket
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            return s.connect_ex(('localhost', port)) == 0
-
     def start_server(self):
         """
         Start the Llama model server in a separate process.
         """
-        if self._is_port_in_use(self.server_port):
-            console.print(f"[error]❌ Port {self.server_port} is already in use. Cannot start LLM server.[/error]")
-            raise RuntimeError(f"Port {self.server_port} is already in use")
-
-        console.print("[info]Starting Llama server...[/info]")
+        self.server_port = self._resolve_port(self.server_port)
+        console.print(f"[info]Starting Llama server on port {self.server_port}...[/info]")
 
         ngl = self._get_optimal_ngl()
-
         threads = "4"
         
         if platform.system().lower() == "darwin" and platform.machine().lower() in ["arm64", "aarch64"]:
@@ -172,7 +169,7 @@ class LlamaServerService:
 
         command = [
             self.exe_path,
-            "--model", self.path,
+            "--model", self._path,
             "-ngl", ngl,
             "-t", threads,
             "--port", f"{self.server_port}",
@@ -182,26 +179,31 @@ class LlamaServerService:
             "-ub", "2048"
         ]
 
-        self.process = subprocess.Popen(
+        self._process = subprocess.Popen(
             command,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
+            stderr=subprocess.DEVNULL,
+            text=True,
         )
 
         server_ready = False 
         with console.status("Waiting for Llama server to be ready...", spinner="dots"):
             for _ in range(100):
+                if self._process.poll() is not None:
+                    raise RuntimeError("Llama server terminated unexpectedly")
+                
                 try:
-                    res = requests.get(f"http://localhost:{self.server_port}/health")
+                    res = requests.get(f"http://localhost:{self.server_port}/health", timeout=2)
                     if res.status_code == 200:
                         server_ready = True
                         break
-                except requests.exceptions.ConnectionError:
+                except requests.exceptions.RequestException:
                     pass
                 time.sleep(1)
         
         if not server_ready:
-            console.print("[error]❌ Server didn't start in time[/error]")
+            self.stop_server()
+            console.print("[error]Server didn't start in time[/error]")
             raise RuntimeError("Server didn't start in time")
 
         console.print("[success]✅ Server ready[/success]\n")
@@ -261,9 +263,9 @@ class LlamaServerService:
         """
         Stop the Llama model server process.
         """
-        if self.process:
+        if self._process:
             console.print("[info]Closing LLM server...[/info]")
-            self.process.terminate()
-            self.process.wait()
-            self.process = None
+            self._process.terminate()
+            self._process.wait()
+            self._process = None
             console.print("[success]✅ Server closed.[/success]")

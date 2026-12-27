@@ -16,11 +16,11 @@ class GPUEnvironmentManager:
     Manage the setup and configuration of the GPU environment for model inference.
 
     Attributes:
-        dll_folder      - Path to the folder where DLLs will be stored
-        device          - The selected hardware device (e.g., cuda or cpu)
+        dll_folder (Path) : Path to the folder where DLLs will be stored
+        device  (str) : The selected hardware device (e.g., cuda or cpu)
     """
     def __init__(self) -> None:
-        self.dll_folder = str(get_app_data_dir() / "files" / "server")
+        self.dll_folder = get_app_data_dir() / "files" / "server"
         self.device: str = self.get_device()
 
     def ensure_gpu_ready(self) -> None:
@@ -53,7 +53,7 @@ class GPUEnvironmentManager:
 
     def _inject_dlls(self) -> None:
         try:
-            os.add_dll_directory(self.dll_folder)
+            os.add_dll_directory(str(self.dll_folder))
             os.environ["PATH"] = f"{self.dll_folder};{os.environ.get('PATH', '')}"
             logger.info("[success]✅ [GPU Setup] DLL NVIDIA injected and ready to use.[/success]")
         except Exception as e:

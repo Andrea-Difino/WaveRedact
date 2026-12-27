@@ -16,8 +16,8 @@ class WhisperFactory(Factory):
     Factory class responsible for instantiating the WhisperModel.
 
     Attributes:
-        model_name      - Name of the Whisper model to load
-        gpu_manager     - GPUEnvironmentManager instance to configure hardware acceleration
+        model_name (GPUEnvironmentManager) : Name of the Whisper model to load
+        gpu_manager  (str)   : GPUEnvironmentManager instance to configure hardware acceleration. Default value is "large-v3-turbo"
     """
     def __init__(
         self,
@@ -31,7 +31,7 @@ class WhisperFactory(Factory):
         """
         Build and return a configured WhisperModel instance.
 
-        Return:
+        Returns:
             WhisperModel object ready for inference
         """
         device = self.gpu_manager.get_device()
