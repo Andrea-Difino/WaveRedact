@@ -1,6 +1,7 @@
 import logging
 import os
 from pathlib import Path
+from typing import ClassVar
 
 from waveredact.utils.console import console
 
@@ -11,15 +12,13 @@ class IOAudioManager:
     Manage input and output of audio files from the specified directory.
 
     Attributes:
-        SUPPORTED_EXTENSIONS - Set of supported audio file formats
-        path                 - Absolute path to the audio directory
-        is_file              - Boolean value to check if is file or not
+        SUPPORTED_EXTENSIONS (set) : Set of supported audio file formats
+        path  (str) : Absolute path to the audio directory
+        is_file (bool) : Boolean value to check if is file or not
     """
-    
+    SUPPORTED_EXTENSIONS: ClassVar[set] = {'.mp3', '.wav', '.flac', '.m4a', '.ogg'}
 
     def __init__(self, input_path: str = "audio", is_file: bool = False):
-        self.SUPPORTED_EXTENSIONS = {'.mp3', '.wav', '.flac', '.m4a', '.ogg'}
-
         path_obj = Path(input_path)
         if not path_obj.is_absolute():
             path_obj = Path.cwd() / input_path
@@ -72,9 +71,9 @@ class IOAudioManager:
         Export the censored audio segment to a file.
 
         Params:
-            audio       - Processed AudioSegment object
-            input_path  - Original input file path
-            output_dir  - Directory where the file should be saved
+            audio       : Processed AudioSegment object
+            input_path (str) : Original input file path
+            output_dir (str) : Directory where the file should be saved
 
         Return:
             Path to the saved file
